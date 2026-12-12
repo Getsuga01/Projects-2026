@@ -1,0 +1,20 @@
+package com.portfolio.order;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+/**
+ * Order Orchestration application entry point.
+ *
+ * <p>Exposes {@code /actuator/health} (Spring Boot Actuator). OpenAPI docs are available
+ * via SpringDoc at {@code /v3/api-docs} and {@code /swagger-ui.html}.
+ *
+ * @see <a href="https://localhost:8080/actuator/health">Health endpoint</a>
+ */
+@SpringBootApplication
+public class OrderApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(OrderApplication.class, args);
+    }
+}

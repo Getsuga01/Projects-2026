@@ -59,3 +59,8 @@ logging:
     com.portfolio.order: DEBUG
     org.springframework.kafka: WARN
     org.springframework.cloud.stream: WARN
+
+app:
+  outbox:
+    relay:
+      delay-ms: 5000

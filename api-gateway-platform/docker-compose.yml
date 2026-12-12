@@ -11,7 +11,9 @@ services:
       - ASPNETCORE_ENVIRONMENT=Development
       - ASPNETCORE_URLS=http://+:8080
       - Auth__Authority=http://mock-identity:8080/realms/gateway
+      - Auth__Issuer=http://mock-identity:8080/realms/gateway
       - Auth__Audience=api-gateway
+      - Auth__SigningKey=dev-signing-key-at-least-32-chars-long-for-testing-only
       - ConnectionStrings__Redis=redis:6379
       - Jaeger__AgentHost=jaeger
       - Jaeger__AgentPort=6831

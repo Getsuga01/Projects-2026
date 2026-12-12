@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Text;
+using ApiGateway.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -58,6 +60,13 @@ builder.Services.AddSwaggerGen(c =>
         In = ParameterLocation.Header,
         Description = "JWT Authorization header using the Bearer scheme."
     });
+    c.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
+    {
+        Name = "X-Api-Key",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "API Key authentication"
+    });
     c.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
         {
@@ -70,27 +79,31 @@ builder.Services.AddSwaggerGen(c =>
                 }
             },
             Array.Empty<string>()
+        },
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference
+                {
+                    Type = ReferenceType.SecurityScheme,
+                    Id = "ApiKey"
+                }
+            },
+            Array.Empty<string>()
         }
     });
 });
 
 builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly()));
 
+// Configure JWT Bearer authentication using JwtBearerConfig
+var jwtConfig = new JwtBearerConfig(builder.Configuration);
+builder.Services.AddSingleton(jwtConfig);
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
-        options.Authority = builder.Configuration["Auth:Authority"] ?? "http://localhost:8080/realms/gateway";
-        options.Audience = builder.Configuration["Auth:Audience"] ?? "api-gateway";
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            ValidIssuer = builder.Configuration["Auth:Authority"] ?? "http://localhost:8080/realms/gateway",
-            ValidAudience = builder.Configuration["Auth:Audience"] ?? "api-gateway",
-            ClockSkew = TimeSpan.FromSeconds(30)
-        };
+        jwtConfig.ConfigureJwtBearerOptions(options);
         options.Events = new JwtBearerEvents
         {
             OnAuthenticationFailed = context =>
@@ -104,6 +117,31 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 return Task.CompletedTask;
             }
         };
+    })
+    .AddApiKeyAuth(options =>
+    {
+        // API keys loaded from configuration
+        var apiKeysSection = builder.Configuration.GetSection("ApiKeys");
+        if (apiKeysSection.Exists())
+        {
+            foreach (var key in apiKeysSection.GetChildren())
+            {
+                var clientId = key["ClientId"];
+                var name = key["Name"];
+                var scopes = key.GetSection("Scopes").Get<string[]>() ?? Array.Empty<string>();
+                var apiKey = key.Key;
+
+                if (!string.IsNullOrEmpty(clientId))
+                {
+                    options.ValidApiKeys[apiKey] = new ClientIdentity
+                    {
+                        ClientId = clientId,
+                        Name = name ?? clientId,
+                        Scopes = scopes
+                    };
+                }
+            }
+        }
     });
 
 builder.Services.AddAuthorization(options =>
@@ -112,6 +150,7 @@ builder.Services.AddAuthorization(options =>
         policy.RequireClaim("client_id"));
     options.AddPolicy("WriteScope", policy =>
         policy.RequireClaim("scope", "write"));
+    options.AddPolicy(RequireClientRequirement.PolicyName, RequireClientRequirement.CreatePolicy());
 });
 
 builder.Services.AddHealthChecks()
@@ -186,6 +225,17 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Example protected endpoint for testing
+app.MapGet("/api/v1/products", () => Results.Ok(new[] { new { id = 1, name = "Product 1" } }))
+    .RequireAuthorization("RequireClientId")
+    .WithTags("Products")
+    .WithOpenApi();
+
+app.MapPost("/api/v1/products", () => Results.Created("/api/v1/products/1", new { id = 1, name = "Product 1" }))
+    .RequireAuthorization("RequireClientId", "WriteScope")
+    .WithTags("Products")
+    .WithOpenApi();
 
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy", timestamp = DateTimeOffset.UtcNow }))
     .AllowAnonymous()

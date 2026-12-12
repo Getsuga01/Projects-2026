@@ -2,6 +2,9 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using ApiGateway.Auth;
+using ApiGateway.Middleware;
+using ApiGateway.Polly;
+using ApiGateway.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -168,6 +171,22 @@ builder.Services.AddStackExchangeRedisCache(options =>
     options.InstanceName = "gateway:";
 });
 
+// Register Resilience Pipelines
+builder.Services.Configure<ResiliencePipelinesOptions>(builder.Configuration.GetSection("Polly"));
+builder.Services.AddSingleton<ResiliencePipeline<HttpResponseMessage>>(sp =>
+{
+    var options = sp.GetRequiredService<IOptions<ResiliencePipelinesOptions>>().Value;
+    var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("ApiGateway.Resilience");
+    return ResiliencePipelines.CreateDownstreamPipeline(options, logger);
+});
+
+// Register Downstream Client with resilience
+builder.Services.AddDownstreamClient(options =>
+{
+    options.BaseAddress = builder.Configuration["Downstream:BaseAddress"] ?? "http://localhost:5001/";
+    options.Timeout = TimeSpan.FromSeconds(30);
+});
+
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(resource => resource
         .AddService("api-gateway", serviceVersion: Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0")
@@ -223,6 +242,9 @@ app.UseSerilogRequestLogging(options =>
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Rate limiting middleware - after auth so we have client_id
+app.UseRateLimiting();
 
 app.MapControllers();
 

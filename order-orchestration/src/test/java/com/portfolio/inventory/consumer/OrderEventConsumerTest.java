@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.portfolio.inventory.domain.Inventory;
 import com.portfolio.inventory.domain.InventoryRepository;
 import com.portfolio.inventory.service.InventoryService;
+import io.micrometer.tracing.Tracer;
 
 /**
  * Unit test for {@link OrderEventConsumer}.
@@ -45,6 +46,9 @@ class OrderEventConsumerTest {
     @Mock
     private Acknowledgment ack;
 
+    @Mock
+    private Tracer tracer;
+
     @Captor
     private ArgumentCaptor<String> ackCaptor;
 
@@ -54,7 +58,7 @@ class OrderEventConsumerTest {
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        consumer = new OrderEventConsumer(inventoryService, objectMapper);
+        consumer = new OrderEventConsumer(inventoryService, objectMapper, tracer);
     }
 
     @Test
@@ -62,26 +66,26 @@ class OrderEventConsumerTest {
         UUID orderId = UUID.randomUUID();
         String sku = "SKU-123";
         int qty = 5;
-        String eventId = UUID.randomUUID().toString();
+        String idempotencyKey = "key-1";
 
         // First OrderCreated: should reserve 5 units
-        OrderCreated event = new OrderCreated(eventId, orderId, sku, qty);
+        OrderCreated event = new OrderCreated(orderId, idempotencyKey, new BigDecimal("100.00"), "CREATED", sku, qty, "trace-123", "span-456");
         String payload = objectMapper.writeValueAsString(event);
-        consumer.onOrderCreated(payload, ack);
+        consumer.onOrderCreated(payload, null, ack);
 
         verify(inventoryService).reserve(sku, qty);
         verify(ack).acknowledge();
 
-        // Duplicate OrderCreated (same eventId): should be idempotent, no additional reservation
-        consumer.onOrderCreated(payload, ack);
+        // Duplicate OrderCreated (same orderId+sku): should be idempotent, no additional reservation
+        consumer.onOrderCreated(payload, null, ack);
 
         verify(inventoryService, times(1)).reserve(sku, qty);
         verify(ack, times(2)).acknowledge();
 
         // OrderCancelled: should release 5 units
-        OrderCancelled cancelledEvent = new OrderCancelled(eventId + "-cancel", orderId, sku, qty);
+        OrderCancelled cancelledEvent = new OrderCancelled(orderId, sku, qty, "trace-123", "span-456");
         String cancelledPayload = objectMapper.writeValueAsString(cancelledEvent);
-        consumer.onOrderCancelled(cancelledPayload, ack);
+        consumer.onOrderCancelled(cancelledPayload, null, ack);
 
         verify(inventoryService).release(sku, qty);
         verify(ack, times(3)).acknowledge();
@@ -92,12 +96,12 @@ class OrderEventConsumerTest {
         UUID orderId = UUID.randomUUID();
         String sku = "SKU-NEW";
         int qty = 3;
-        String eventId = UUID.randomUUID().toString();
+        String idempotencyKey = "key-2";
 
         // No stubbing needed - the service handles auto-creation
-        OrderCreated event = new OrderCreated(eventId, orderId, sku, qty);
+        OrderCreated event = new OrderCreated(orderId, idempotencyKey, new BigDecimal("100.00"), "CREATED", sku, qty, "trace-123", "span-456");
         String payload = objectMapper.writeValueAsString(event);
-        consumer.onOrderCreated(payload, ack);
+        consumer.onOrderCreated(payload, null, ack);
 
         verify(inventoryService).reserve(sku, qty);
         verify(ack).acknowledge();
@@ -108,13 +112,12 @@ class OrderEventConsumerTest {
         UUID orderId = UUID.randomUUID();
         String sku = "SKU-MISSING";
         int qty = 2;
-        String eventId = UUID.randomUUID().toString();
 
         // Real service returns early for non-existent SKU (no-op, idempotent)
         // So we just verify the service is called and ack happens
-        OrderCancelled cancelledEvent = new OrderCancelled(eventId, orderId, sku, qty);
+        OrderCancelled cancelledEvent = new OrderCancelled(orderId, sku, qty, "trace-123", "span-456");
         String payload = objectMapper.writeValueAsString(cancelledEvent);
-        consumer.onOrderCancelled(payload, ack);
+        consumer.onOrderCancelled(payload, null, ack);
 
         verify(inventoryService).release(eq(sku), anyInt());
         verify(ack).acknowledge();
@@ -124,8 +127,8 @@ class OrderEventConsumerTest {
     void consumer_poisonPill_invalidJson_acknowledgesAndDoesNotRetry() throws Exception {
         String invalidPayload = "{ invalid json }";
 
-        consumer.onOrderCreated(invalidPayload, ack);
-        consumer.onOrderCancelled(invalidPayload, ack);
+        consumer.onOrderCreated(invalidPayload, null, ack);
+        consumer.onOrderCancelled(invalidPayload, null, ack);
 
         // Should acknowledge to avoid infinite retry loop (dead-letter handling)
         verify(ack, times(2)).acknowledge();
@@ -138,18 +141,18 @@ class OrderEventConsumerTest {
         UUID orderId = UUID.randomUUID();
         String sku = "SKU-123";
         int qty = 5;
-        String eventId = UUID.randomUUID().toString();
+        String idempotencyKey = "key-3";
 
-        // Simulate a transient error (e.g., DB contention)
+        // Simulate a transient error (e.g., DB connection failed)
         doThrow(new IllegalStateException("DB connection failed"))
                 .when(inventoryService).reserve(eq(sku), eq(qty));
 
-        OrderCreated event = new OrderCreated(eventId, orderId, sku, qty);
+        OrderCreated event = new OrderCreated(orderId, idempotencyKey, new BigDecimal("100.00"), "CREATED", sku, qty, "trace-123", "span-456");
         String payload = objectMapper.writeValueAsString(event);
 
         // The consumer should re-throw (not acknowledge) for transient errors
         try {
-            consumer.onOrderCreated(payload, ack);
+            consumer.onOrderCreated(payload, null, ack);
         } catch (RuntimeException ex) {
             assertThat(ex.getMessage()).contains("Failed to process event from orders.created");
         }

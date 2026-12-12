@@ -43,6 +43,12 @@ public class Order {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal total;
 
+    @Column(name = "sku", nullable = false, length = 100)
+    private String sku;
+
+    @Column(name = "quantity", nullable = false)
+    private int quantity;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -52,12 +58,19 @@ public class Order {
     protected Order() {
     }
 
-    public Order(UUID id, String idempotencyKey, BigDecimal total) {
+    public Order(UUID id, String idempotencyKey, BigDecimal total, String sku, int quantity) {
         this.id = id;
         this.idempotencyKey = idempotencyKey;
         this.total = total;
+        this.sku = sku;
+        this.quantity = quantity;
         this.createdAt = Instant.now();
         this.status = Status.CREATED;
+    }
+
+    // Backward compatibility constructor for tests
+    public Order(UUID id, String idempotencyKey, BigDecimal total) {
+        this(id, idempotencyKey, total, "UNKNOWN", 0);
     }
 
     public UUID getId() {
@@ -90,6 +103,22 @@ public class Order {
 
     public void setTotal(BigDecimal total) {
         this.total = total;
+    }
+
+    public String getSku() {
+        return sku;
+    }
+
+    public void setSku(String sku) {
+        this.sku = sku;
+    }
+
+    public int getQuantity() {
+        return quantity;
+    }
+
+    public void setQuantity(int quantity) {
+        this.quantity = quantity;
     }
 
     public Instant getCreatedAt() {

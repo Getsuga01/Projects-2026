@@ -55,8 +55,8 @@ class OrderControllerTest {
         String key = "key-1";
         BigDecimal total = new BigDecimal("100.00");
 
-        ResponseEntity<OrderResponse> first = postOrder(key, total);
-        ResponseEntity<OrderResponse> second = postOrder(key, total);
+        ResponseEntity<OrderResponse> first = postOrder(key, total, "SKU-001", 2);
+        ResponseEntity<OrderResponse> second = postOrder(key, total, "SKU-001", 2);
 
         assertEquals(HttpStatus.CREATED, first.getStatusCode());
         assertEquals(HttpStatus.CREATED, second.getStatusCode());
@@ -64,11 +64,13 @@ class OrderControllerTest {
         assertThat(orderRepository.count()).isEqualTo(1);
     }
 
-    private ResponseEntity<OrderResponse> postOrder(String idempotencyKey, BigDecimal total) {
+    private ResponseEntity<OrderResponse> postOrder(String idempotencyKey, BigDecimal total, String sku, int quantity) {
         HttpHeaders headers = new HttpHeaders();
         headers.set("idempotency-key", idempotencyKey);
         OrderRequest request = new OrderRequest();
         request.setTotal(total);
+        request.setSku(sku);
+        request.setQuantity(quantity);
         HttpEntity<OrderRequest> entity = new HttpEntity<>(request, headers);
         return rest.postForEntity("/orders", entity, OrderResponse.class);
     }

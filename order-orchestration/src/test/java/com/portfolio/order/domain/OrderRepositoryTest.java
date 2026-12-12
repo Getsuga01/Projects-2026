@@ -42,20 +42,22 @@ class OrderRepositoryTest {
 
     @Test
     void saveAndFindByIdempotencyKey() {
-        Order order = new Order(UUID.randomUUID(), "key-1", new BigDecimal("100.00"));
+        Order order = new Order(UUID.randomUUID(), "key-1", new BigDecimal("100.00"), "SKU-001", 2);
         orderRepository.saveAndFlush(order);
 
         Order found = orderRepository.findByIdempotencyKey("key-1").orElseThrow();
         assertThat(found.getId()).isEqualTo(order.getId());
         assertThat(found.getStatus()).isEqualTo(Order.Status.CREATED);
         assertThat(found.getTotal()).isEqualByComparingTo("100.00");
+        assertThat(found.getSku()).isEqualTo("SKU-001");
+        assertThat(found.getQuantity()).isEqualTo(2);
     }
 
     @Test
     void idempotencyKeyIsUnique() {
-        orderRepository.saveAndFlush(new Order(UUID.randomUUID(), "key-1", new BigDecimal("100.00")));
+        orderRepository.saveAndFlush(new Order(UUID.randomUUID(), "key-1", new BigDecimal("100.00"), "SKU-001", 2));
 
         assertThrows(DataIntegrityViolationException.class, () ->
-                orderRepository.saveAndFlush(new Order(UUID.randomUUID(), "key-1", new BigDecimal("200.00"))));
+                orderRepository.saveAndFlush(new Order(UUID.randomUUID(), "key-1", new BigDecimal("200.00"), "SKU-002", 3)));
     }
 }

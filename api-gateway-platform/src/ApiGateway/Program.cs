@@ -1,7 +1,8 @@
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
-using System.Text;
 using ApiGateway.Auth;
+using ApiGateway.Endpoints;
 using ApiGateway.Middleware;
 using ApiGateway.Polly;
 using ApiGateway.Services;
@@ -28,6 +29,7 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
     .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj} {Properties:j}{NewLine}{Exception}")
     .WriteTo.File("logs/gateway-.log", rollingInterval: RollingInterval.Day, outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} {Properties:j}{NewLine}{Exception}"));
 
+// Native OpenAPI (Microsoft.AspNetCore.OpenApi) - for /openapi.json
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, context, cancellationToken) =>
@@ -39,6 +41,7 @@ builder.Services.AddOpenApi(options =>
     });
 });
 
+// Swagger/OpenAPI (Swashbuckle) - for /swagger UI and versioned documents
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -95,6 +98,14 @@ builder.Services.AddSwaggerGen(c =>
             Array.Empty<string>()
         }
     });
+    
+    // Include XML comments if available
+    var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+    if (File.Exists(xmlPath))
+    {
+        c.IncludeXmlComments(xmlPath);
+    }
 });
 
 builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly()));
@@ -220,7 +231,10 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
+    // Native OpenAPI endpoint at /openapi.json
     app.MapOpenApi();
+    
+    // Swagger UI
     app.UseSwagger();
     app.UseSwaggerUI(c =>
     {
@@ -248,14 +262,15 @@ app.UseRateLimiting();
 
 app.MapControllers();
 
-// Example protected endpoint for testing
-app.MapGet("/api/v1/products", () => Results.Ok(new[] { new { id = 1, name = "Product 1" } }))
-    .RequireAuthorization("RequireClientId")
-    .WithTags("Products")
-    .WithOpenApi();
+// Versioned API endpoints
+var v1Group = app.MapGroup("/api/v1").WithTags("v1");
+v1Group.MapProductsEndpoints();
+v1Group.MapOrdersEndpoints();
 
-app.MapPost("/api/v1/products", () => Results.Created("/api/v1/products/1", new { id = 1, name = "Product 1" }))
-    .RequireAuthorization("RequireClientId", "WriteScope")
+// Version 2 endpoints (placeholder for future expansion)
+var v2Group = app.MapGroup("/api/v2").WithTags("v2");
+v2Group.MapGet("/products", () => Results.Ok(new[] { new { id = 1, name = "Product 1 (v2)", version = "2.0" } }))
+    .RequireAuthorization("RequireClientId")
     .WithTags("Products")
     .WithOpenApi();
 

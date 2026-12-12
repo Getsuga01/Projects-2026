@@ -10,12 +10,12 @@ A production-ready API Gateway built with ASP.NET Core 9, demonstrating API-as-p
 │  (API Key/  │     │  (Rate Limit,    │     │  Services   │
 │   JWT)      │     │   Auth, Retry)   │     │             │
 └─────────────┘     └────────┬─────────┘     └─────────────┘
-                             │
-                    ┌────────┴────────┐
-                    │  Observability  │
-                    │ (Logs, Metrics, │
-                    │  Traces)        │
-                    └─────────────────┘
+                              │
+                     ┌────────┴────────┐
+                     │  Observability  │
+                     │ (Logs, Metrics, │
+                     │  Traces)        │
+                     └─────────────────┘
 ```
 
 ## Features
@@ -99,11 +99,22 @@ api-gateway-platform/
 │       ├── Program.cs        # Application entry point
 │       ├── appsettings.json
 │       ├── appsettings.Development.json
-│       └── Dockerfile
+│       ├── Dockerfile
+│       ├── Auth/             # Authentication & authorization
+│       ├── Endpoints/        # Versioned API endpoints
+│       ├── Middleware/       # Rate limiting, etc.
+│       ├── OpenApi/          # OpenAPI contract test fixtures
+│       ├── Polly/            # Resilience policies
+│       └── Services/         # Downstream client
 ├── docker/
 │   └── keycloak/
 │       └── realm-export.json # Keycloak realm configuration
-├── test/                     # Unit & integration tests (future)
+├── test/                     # Unit & integration tests
+│   └── ApiGateway.Tests/
+│       ├── Auth/
+│       ├── Contract/         # OpenAPI contract tests
+│       ├── Middleware/
+│       └── Polly/
 ├── docs/
 │   └── adr/                  # Architecture Decision Records
 ├── .github/workflows/
@@ -140,16 +151,23 @@ Copy `.env.example` to `.env` for local overrides (not committed).
 - `GET /swagger` - Swagger UI
 
 ### Versioned API (v1)
-- `GET /api/v1/products` - List products
+- `GET /api/v1/products` - List products (paginated)
 - `POST /api/v1/products` - Create product (requires `write` scope)
-- `GET /api/v1/orders` - List orders
+- `GET /api/v1/orders` - List orders (paginated)
 - `POST /api/v1/orders` - Create order (requires `write` scope)
+- `GET /api/v1/orders/{id}` - Get order by ID
+
+### Versioned API (v2)
+- `GET /api/v2/products` - List products (v2)
 
 ## Testing
 
 ```bash
 # Run all tests
 dotnet test api-gateway.sln
+
+# Run contract tests only
+dotnet test test/ApiGateway.Tests/Contract/
 
 # Run with coverage
 dotnet test api-gateway.sln --collect:"XPlat Code Coverage"

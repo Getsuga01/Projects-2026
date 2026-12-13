@@ -20,7 +20,7 @@
         <testcontainers.version>1.20.0</testcontainers.version>
         <springdoc.version>2.7.0</springdoc.version>
         <archunit.version>1.4.1</archunit.version>
-        <spotless.plugin.version>2.43.0</spotless.plugin.version>
+        <spotless.plugin.version>3.12.0</spotless.plugin.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.source>21</maven.compiler.source>

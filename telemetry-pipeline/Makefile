@@ -1,78 +1,99 @@
-.PHONY: help build test test-race lint fmt vet tidy docker-build docker-up docker-down docker-logs k6-run clean
+# Makefile for Telemetry Pipeline (Go)
+# Usage: make <target>
+
+.PHONY: help build test lint fmt vet security docker-up docker-down k6 clean
 
 # Default target
 help:
-	@echo "Telemetry Pipeline - Development Commands"
-	@echo ""
-	@echo "Build & Test:"
-	@echo "  make build        - Build the binary"
-	@echo "  make test         - Run unit tests"
-	@echo "  make test-race    - Run tests with race detector"
-	@echo "  make lint         - Run golangci-lint"
-	@echo "  make fmt          - Format code with gofmt"
-	@echo "  make vet          - Run go vet"
-	@echo "  make tidy         - Run go mod tidy"
-	@echo ""
-	@echo "Docker:"
-	@echo "  make docker-build - Build Docker image"
-	@echo "  make docker-up    - Start all services with docker-compose"
-	@echo "  make docker-down  - Stop all services and remove volumes"
-	@echo "  make docker-logs  - Follow logs from all services"
-	@echo ""
-	@echo "Load Testing:"
-	@echo "  make k6-run       - Run k6 load test against local services"
-	@echo ""
-	@echo "Cleanup:"
-	@echo "  make clean        - Remove build artifacts"
+	@echo "Telemetry Pipeline - Available targets:"
+	@echo "  build         - Build the Go binary"
+	@echo "  test          - Run all tests with coverage"
+	@echo "  test-unit     - Run unit tests only"
+	@echo "  test-integration - Run integration tests (requires docker)"
+	@echo "  lint          - Run golangci-lint"
+	@echo "  fmt           - Format code with gofmt"
+	@echo "  vet           - Run go vet"
+	@echo "  security      - Run security scans (govulncheck, trivy)"
+	@echo "  docker-up     - Start all services with docker-compose"
+	@echo "  docker-down   - Stop all services"
+	@echo "  k6            - Run k6 load test (requires docker-up)"
+	@echo "  k6-local      - Run k6 against local binary"
+	@echo "  clean         - Clean build artifacts"
+	@echo "  deps          - Download and tidy dependencies"
+	@echo "  generate      - Generate code (if using code generation)"
+	@echo "  verify        - Run all CI checks locally"
 
 # Build
 build:
-	CGO_ENABLED=0 go build -ldflags="-w -s -X main.buildVersion=$(shell git describe --tags --always --dirty 2>/dev/null || echo dev) -X main.buildCommit=$(shell git rev-parse --short HEAD 2>/dev/null || echo unknown) -X main.buildDate=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)" -o bin/telemetry-pipeline ./cmd/server
+	go build -ldflags="-s -w" -o bin/telemetry-pipeline ./cmd/server
 
-# Testing
-test:
-	go test -v ./...
+# Test targets
+test: test-unit test-integration
 
-test-race:
-	go test -v -race -coverprofile=coverage.out ./...
+test-unit:
+	go test -v -race -coverprofile=coverage.out -covermode=atomic ./internal/...
 
-# Linting & Formatting
+test-integration:
+	docker compose up -d
+	@sleep 5
+	go test -v -tags=integration ./...
+	docker compose down
+
+# Code quality
 lint:
-	golangci-lint run --timeout=5m
+	golangci-lint run --timeout=10m ./...
 
 fmt:
 	gofmt -w .
+	goimports -w .
 
 vet:
 	go vet ./...
 
-tidy:
-	go mod tidy
+# Security
+security:
+	govulncheck ./...
+	trivy fs --severity HIGH,CRITICAL .
 
 # Docker
-docker-build:
-	docker build -t telemetry-pipeline:latest .
-
 docker-up:
-	docker compose up -d --wait
+	docker compose up -d
+	@echo "Waiting for services to be healthy..."
+	@sleep 10
+	@curl -sf http://localhost:8080/health || (echo "Health check failed" && exit 1)
+	@echo "Services ready!"
 
 docker-down:
 	docker compose down -v
 
-docker-logs:
-	docker compose logs -f
+# k6 load test
+k6: docker-up
+	@sleep 5
+	k6 run tests/load/loadtest.js
+	docker compose down
 
-# Load Testing
-k6-run:
-	docker run --rm -i --network host grafana/k6 run - < tests/load/loadtest.js
+k6-local: build
+	./bin/telemetry-pipeline &
+	@sleep 3
+	k6 run tests/load/loadtest.js
+	@pkill -f telemetry-pipeline || true
 
-# Cleanup
+# Dependencies
+deps:
+	go mod download
+	go mod tidy
+	go mod verify
+
+generate:
+	go generate ./...
+
+# Full verification (matches CI)
+verify: fmt vet lint test-unit security
+	@echo "All checks passed!"
+
+# Clean
 clean:
-	rm -rf bin/ coverage.out
+	rm -rf bin/
+	rm -f coverage.out
 	docker compose down -v --remove-orphans 2>/dev/null || true
-
-# Development
-run:
-	go run ./cmd/server
-
-dev: docker-up run
+	docker system prune -f --volumes 2>/dev/null || true

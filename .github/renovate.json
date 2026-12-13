@@ -1,0 +1,70 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    ":prHourlyLimit10",
+    ":label(dependencies)",
+    ":automergePatch",
+    ":automergeMinor"
+  ],
+  "packageRules": [
+    {
+      "matchManagers": ["maven"],
+      "groupName": "Java dependencies",
+      "automerge": false,
+      "schedule": ["before 9am on monday"]
+    },
+    {
+      "matchManagers": ["nuget"],
+      "groupName": ".NET dependencies",
+      "automerge": false,
+      "schedule": ["before 9am on monday"]
+    },
+    {
+      "matchManagers": ["pip"],
+      "groupName": "Python dependencies",
+      "automerge": false,
+      "schedule": ["before 9am on monday"]
+    },
+    {
+      "matchManagers": ["gomod"],
+      "groupName": "Go dependencies",
+      "automerge": false,
+      "schedule": ["before 9am on monday"]
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "groupName": "Docker base images",
+      "automerge": true,
+      "schedule": ["before 9am on monday"]
+    },
+    {
+      "matchManagers": ["helm"],
+      "groupName": "Helm dependencies",
+      "automerge": false,
+      "schedule": ["before 9am on monday"]
+    },
+    {
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["golangci/golangci-lint", "aquasecurity/trivy", "k6"],
+      "groupName": "Tooling updates",
+      "automerge": true,
+      "schedule": ["before 9am on monday"]
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": ["security", "vulnerability"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true,
+    "schedule": ["before 9am on monday"]
+  },
+  "prCreation": "not-pending",
+  "prPriority": -10,
+  "rebaseWhen": "conflicted",
+  "labels": ["dependencies", "renovate"]
+}

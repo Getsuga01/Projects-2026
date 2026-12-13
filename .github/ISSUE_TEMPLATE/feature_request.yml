@@ -1,0 +1,91 @@
+name: Feature Request
+description: Suggest a new feature or improvement
+title: "[FEAT] <project>: <short description>"
+labels: ["enhancement", "triage"]
+body:
+  - type: dropdown
+    id: project
+    attributes:
+      label: Project
+      description: Which project should this feature be added to?
+      options:
+        - order-orchestration (Java Spring Boot)
+        - api-gateway-platform (.NET)
+        - rag-assistant (Python FastAPI)
+        - telemetry-pipeline (Go)
+        - delivery-platform (Terraform/Helm)
+        - cross-project / infrastructure
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      description: What type of feature?
+      options:
+        - New API endpoint / functionality
+        - Performance improvement
+        - Security hardening
+        - Observability enhancement
+        - Developer experience / DX
+        - Documentation
+        - Testing / Quality
+        - CI/CD improvement
+        - Architecture / Refactoring
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What problem does this solve? Why is it needed?
+      placeholder: "Describe the problem or opportunity..."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: How should this be implemented? Any design considerations?
+      placeholder: "Describe your proposed solution..."
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: What other approaches did you consider? Why is this the best?
+      placeholder: "Alternative approaches and why they were rejected..."
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: What must be true for this feature to be considered complete?
+      placeholder: |
+        - [ ] Criterion 1
+        - [ ] Criterion 2
+        - [ ] Tests pass
+        - [ ] Documentation updated
+    validations:
+      required: true
+  - type: textarea
+    id: breaking
+    attributes:
+      label: Breaking Changes
+      description: Does this introduce any breaking changes? If so, describe migration path.
+      placeholder: "No breaking changes / Breaking change: ... Migration: ..."
+    validations:
+      required: false
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist
+      options:
+        - label: I have searched existing issues/PRs for duplicates
+          required: true
+        - label: This aligns with the project's architecture and goals
+          required: true
+        - label: I am willing to implement this (or help with implementation)
+          required: false

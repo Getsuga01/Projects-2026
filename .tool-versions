@@ -1,0 +1,30 @@
+# asdf version management for Portfolio Senior 2026
+# Install: asdf install
+
+# Core
+java 21.0.2-temurin
+maven 3.9.6
+dotnet 9.0.100
+python 3.11.7
+go 1.23.1
+nodejs 20.10.0
+
+# IaC
+terraform 1.9.0
+# or: opentofu 1.9.0
+helm 3.13.0
+kind 0.23.0
+kubectl 1.28.4
+
+# Linting / Security
+golangci-lint 1.57.0
+trivy 0.50.0
+ruff 0.1.14
+mypy 1.7.1
+pip-audit 2.7.0
+bandit 1.7.5
+detect-secrets 1.4.0
+conftest 0.52.0
+
+# Load Testing
+k6 0.49.0

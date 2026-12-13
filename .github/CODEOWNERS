@@ -1,0 +1,22 @@
+# Code Owners for Portfolio Senior 2026
+# These users will be automatically requested for review when their owned files are modified
+
+# Global owners
+* @Getsuga01
+
+# Project-specific owners
+/order-orchestration/ @Getsuga01
+/api-gateway-platform/ @Getsuga01
+/rag-assistant/ @Getsuga01
+/telemetry-pipeline/ @Getsuga01
+/delivery-platform/ @Getsuga01
+
+# Documentation
+/docs/ @Getsuga01
+/README.md @Getsuga01
+
+# CI/CD and GitHub configuration
+/.github/ @Getsuga01
+
+# Security and compliance
+/SECURITY.md @Getsuga01

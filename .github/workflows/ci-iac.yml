@@ -1,0 +1,190 @@
+name: IaC CI (Delivery Platform)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'delivery-platform/**'
+      - '.github/workflows/ci-iac.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'delivery-platform/**'
+
+permissions:
+  contents: read
+  security-events: write
+  checks: write
+
+env:
+  TF_VERSION: "1.9.0"
+  HELM_VERSION: "3.13.0"
+
+jobs:
+  fmt-and-validate:
+    name: Format & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TF_VERSION }}
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Setup conftest
+        run: |
+          curl -L -o /tmp/conftest.tar.gz https://github.com/open-policy-agent/conftest/releases/download/v0.52.0/conftest_0.52.0_Linux_x86_64.tar.gz
+          tar xzf /tmp/conftest.tar.gz -C /tmp/
+          sudo mv /tmp/conftest /usr/local/bin/
+          conftest version
+      - name: Format Check (Terraform)
+        working-directory: delivery-platform
+        run: tofu fmt -check -recursive
+      - name: Validate Terraform (dev)
+        working-directory: delivery-platform/environments/dev
+        run: |
+          tofu init -backend=false
+          tofu validate
+      - name: Validate Terraform (staging)
+        working-directory: delivery-platform/environments/staging
+        run: |
+          tofu init -backend=false
+          tofu validate
+      - name: Lint Helm Charts
+        working-directory: delivery-platform
+        run: |
+          helm lint charts/sample-app
+          helm lint charts/observability
+      - name: Template Helm Charts (dry-run)
+        working-directory: delivery-platform
+        run: |
+          helm template test-dev charts/sample-app -f charts/sample-app/values-dev.yaml
+          helm template test-staging charts/sample-app -f charts/sample-app/values-staging.yaml
+          helm template test-obs charts/observability
+
+  policy-check:
+    name: OPA Policy Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup conftest
+        run: |
+          curl -L -o /tmp/conftest.tar.gz https://github.com/open-policy-agent/conftest/releases/download/v0.52.0/conftest_0.52.0_Linux_x86_64.tar.gz
+          tar xzf /tmp/conftest.tar.gz -C /tmp/
+          sudo mv /tmp/conftest /usr/local/bin/
+          conftest version
+      - name: Render Helm Charts for Policy Check
+        working-directory: delivery-platform
+        run: |
+          mkdir -p /tmp/rendered
+          helm template sample-app-dev charts/sample-app -f charts/sample-app/values-dev.yaml > /tmp/rendered/sample-app-dev.yaml
+          helm template sample-app-staging charts/sample-app -f charts/sample-app/values-staging.yaml > /tmp/rendered/sample-app-staging.yaml
+          helm template observability charts/observability > /tmp/rendered/observability.yaml
+      - name: Run conftest test
+        working-directory: delivery-platform
+        run: |
+          conftest test /tmp/rendered/*.yaml --policy policies/ --output table
+
+  terraform-plan:
+    name: Terraform Plan
+    runs-on: ubuntu-latest
+    needs: [fmt-and-validate, policy-check]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TF_VERSION }}
+      - name: Terraform Plan (dev)
+        working-directory: delivery-platform/environments/dev
+        run: |
+          tofu init -backend=false
+          tofu plan -out=tfplan-dev
+      - name: Terraform Plan (staging)
+        working-directory: delivery-platform/environments/staging
+        run: |
+          tofu init -backend=false
+          tofu plan -out=tfplan-staging
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy Config Scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'config'
+          scan-ref: 'delivery-platform'
+          format: 'sarif'
+          output: 'trivy-iac-results.sarif'
+          severity: 'HIGH,CRITICAL'
+      - name: Upload Trivy Results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-iac-results.sarif
+          category: iac-config
+      - name: Run detect-secrets
+        run: |
+          pip install detect-secrets
+          detect-secrets scan --baseline .secrets.baseline delivery-platform/
+      - name: Check for Secrets
+        run: |
+          if detect-secrets audit .secrets.baseline; then
+            echo "No new secrets detected"
+          else
+            echo "New secrets detected!"
+            exit 1
+          fi
+
+  kind-e2e:
+    name: Kind E2E Test
+    runs-on: ubuntu-latest
+    needs: [fmt-and-validate, policy-check, terraform-plan]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Kind
+        uses: helm/kind-action@v1.10.0
+        with:
+          version: v0.23.0
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Setup kubectl
+        uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ steps.kind.outputs.kubeconfig }}
+      - name: Deploy Observability Stack
+        run: |
+          helm install observability delivery-platform/charts/observability -n monitoring --create-namespace --wait --timeout 5m
+      - name: Deploy Sample App (dev)
+        run: |
+          helm install sample-app-dev delivery-platform/charts/sample-app -n dev --create-namespace -f delivery-platform/charts/sample-app/values-dev.yaml --wait --timeout 5m
+      - name: Smoke Tests
+        run: |
+          kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=sample-app -n dev --timeout=60s
+          kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=prometheus -n monitoring --timeout=60s
+          kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=grafana -n monitoring --timeout=60s
+          # Test sample app
+          kubectl port-forward -n dev svc/sample-app 8080:80 &
+          sleep 5
+          curl -f http://localhost:8080/health || exit 1
+          # Test Prometheus
+          kubectl port-forward -n monitoring svc/prometheus 9090:9090 &
+          sleep 3
+          curl -f http://localhost:9090/-/healthy || exit 1
+          # Test Grafana
+          kubectl port-forward -n monitoring svc/grafana 3000:80 &
+          sleep 3
+          curl -f http://localhost:3000/api/health || exit 1
+      - name: Cleanup
+        if: always()
+        run: |
+          kind delete cluster || true

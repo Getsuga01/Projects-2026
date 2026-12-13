@@ -1,0 +1,89 @@
+name: Main CI Orchestrator
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  detect-changes:
+    name: Detect Changed Projects
+    runs-on: ubuntu-latest
+    outputs:
+      java: ${{ steps.filter.outputs.java }}
+      dotnet: ${{ steps.filter.outputs.dotnet }}
+      python: ${{ steps.filter.outputs.python }}
+      go: ${{ steps.filter.outputs.go }}
+      iac: ${{ steps.filter.outputs.iac }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v2
+        id: filter
+        with:
+          filters: |
+            java:
+              - 'order-orchestration/**'
+            dotnet:
+              - 'api-gateway-platform/**'
+            python:
+              - 'rag-assistant/**'
+            go:
+              - 'telemetry-pipeline/**'
+            iac:
+              - 'delivery-platform/**'
+
+  java-ci:
+    name: Java CI
+    needs: detect-changes
+    if: needs.detect-changes.outputs.java == 'true'
+    uses: ./.github/workflows/ci-java.yml
+
+  dotnet-ci:
+    name: .NET CI
+    needs: detect-changes
+    if: needs.detect-changes.outputs.dotnet == 'true'
+    uses: ./.github/workflows/ci-dotnet.yml
+
+  python-ci:
+    name: Python CI
+    needs: detect-changes
+    if: needs.detect-changes.outputs.python == 'true'
+    uses: ./.github/workflows/ci-python.yml
+
+  go-ci:
+    name: Go CI
+    needs: detect-changes
+    if: needs.detect-changes.outputs.go == 'true'
+    uses: ./.github/workflows/ci-go.yml
+
+  iac-ci:
+    name: IaC CI
+    needs: detect-changes
+    if: needs.detect-changes.outputs.iac == 'true'
+    uses: ./.github/workflows/ci-iac.yml
+
+  summary:
+    name: CI Summary
+    needs: [java-ci, dotnet-ci, python-ci, go-ci, iac-ci]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Results
+        run: |
+          echo "## CI Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Project | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Java (P1) | ${{ needs.java-ci.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| .NET (P2) | ${{ needs.dotnet-ci.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Python (P3) | ${{ needs.python-ci.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Go (P4) | ${{ needs.go-ci.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| IaC (P5) | ${{ needs.iac-ci.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All checks must pass for merge." >> $GITHUB_STEP_SUMMARY

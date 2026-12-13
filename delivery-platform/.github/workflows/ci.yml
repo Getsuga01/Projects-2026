@@ -191,27 +191,27 @@ jobs:
 
       - name: Create Kind Cluster (dev)
         run: |
-          kind create cluster --name delivery-platform-dev --config - <<EOF
-kind: Cluster
-apiVersion: kind.x-k8s.io/v1alpha4
-name: delivery-platform-dev
-nodes:
-- role: control-plane
-  kubeadmConfigPatches:
-  - |
-    kind: InitConfiguration
-    nodeRegistration:
-      kubeletExtraArgs:
-        node-labels: "ingress-ready=true"
-  extraPortMappings:
-  - containerPort: 80
-    hostPort: 80
-    protocol: TCP
-  - containerPort: 443
-    hostPort: 443
-    protocol: TCP
-- role: worker
-EOF
+          kind create cluster --name delivery-platform-dev --config - <<'KIND_EOF'
+          kind: Cluster
+          apiVersion: kind.x-k8s.io/v1alpha4
+          name: delivery-platform-dev
+          nodes:
+          - role: control-plane
+            kubeadmConfigPatches:
+            - |
+              kind: InitConfiguration
+              nodeRegistration:
+                kubeletExtraArgs:
+                  node-labels: "ingress-ready=true"
+            extraPortMappings:
+            - containerPort: 80
+              hostPort: 80
+              protocol: TCP
+            - containerPort: 443
+              hostPort: 443
+              protocol: TCP
+          - role: worker
+          KIND_EOF
 
       - name: Verify Cluster
         run: |
@@ -226,51 +226,51 @@ EOF
       - name: Deploy Test Workload
         run: |
           kubectl create namespace test-workload --context kind-delivery-platform-dev
-          kubectl apply -f - --context kind-delivery-platform-dev <<EOF
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: test-app
-  namespace: test-workload
-  labels:
-    app.kubernetes.io/name: test-app
-    app.kubernetes.io/version: "1.0.0"
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: test-app
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: test-app
-        app.kubernetes.io/version: "1.0.0"
-    spec:
-      containers:
-      - name: test-app
-        image: nginx:1.25
-        ports:
-        - containerPort: 80
-        resources:
-          requests:
-            cpu: "10m"
-            memory: "16Mi"
-          limits:
-            cpu: "100m"
-            memory: "64Mi"
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: test-app
-  namespace: test-workload
-spec:
-  selector:
-    app.kubernetes.io/name: test-app
-  ports:
-  - port: 80
-    targetPort: 80
-EOF
+          kubectl apply -f - --context kind-delivery-platform-dev <<'KUBE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: test-app
+            namespace: test-workload
+            labels:
+              app.kubernetes.io/name: test-app
+              app.kubernetes.io/version: "1.0.0"
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app.kubernetes.io/name: test-app
+            template:
+              metadata:
+                labels:
+                  app.kubernetes.io/name: test-app
+                  app.kubernetes.io/version: "1.0.0"
+              spec:
+                containers:
+                - name: test-app
+                  image: nginx:1.25
+                  ports:
+                  - containerPort: 80
+                  resources:
+                    requests:
+                      cpu: "10m"
+                      memory: "16Mi"
+                    limits:
+                      cpu: "100m"
+                      memory: "64Mi"
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: test-app
+            namespace: test-workload
+          spec:
+            selector:
+              app.kubernetes.io/name: test-app
+            ports:
+            - port: 80
+              targetPort: 80
+          KUBE_EOF
 
       - name: Wait for Deployment
         run: |

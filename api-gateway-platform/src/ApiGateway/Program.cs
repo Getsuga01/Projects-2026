@@ -3,21 +3,24 @@ using System.IO;
 using System.Reflection;
 using ApiGateway.Auth;
 using ApiGateway.Endpoints;
+using ApiGateway.Health;
 using ApiGateway.Middleware;
+using ApiGateway.Observability;
 using ApiGateway.Polly;
 using ApiGateway.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Resources;
-using OpenTelemetry.Trace;
+using Polly;
 using Serilog;
-using Serilog.Enrichers.Span;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Register IHttpContextAccessor for RequestEnricher
+builder.Services.AddHttpContextAccessor();
 
 builder.Host.UseSerilog((context, services, configuration) => configuration
     .ReadFrom.Configuration(context.Configuration)
@@ -25,7 +28,7 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
     .Enrich.FromLogContext()
     .Enrich.WithMachineName()
     .Enrich.WithThreadId()
-    .Enrich.With<ActivityEnricher>()
+    .Enrich.With(new RequestEnricher(services.GetRequiredService<IHttpContextAccessor>()))
     .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj} {Properties:j}{NewLine}{Exception}")
     .WriteTo.File("logs/gateway-.log", rollingInterval: RollingInterval.Day, outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} {Properties:j}{NewLine}{Exception}"));
 
@@ -167,20 +170,21 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(RequireClientRequirement.PolicyName, RequireClientRequirement.CreatePolicy());
 });
 
+// Health checks - Redis (ready) and Gateway (live)
 builder.Services.AddHealthChecks()
     .AddRedis(builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379", name: "redis", tags: new[] { "ready" })
-    .AddCheck<GatewayHealthCheck>("gateway", tags: new[] { "live" });
+    .AddGatewayHealthCheck("gateway", tags: new[] { "live" });
+
+// Configure GatewayHealthCheck options
+builder.Services.Configure<GatewayHealthCheckOptions>(builder.Configuration.GetSection("GatewayHealthCheck"));
 
 builder.Services.AddHttpClient("downstream", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(30);
 });
 
-builder.Services.AddStackExchangeRedisCache(options =>
-{
-    options.Configuration = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
-    options.InstanceName = "gateway:";
-});
+// Redis cache is configured via AddStackExchangeRedisCache in the RateLimitingMiddleware
+// Note: Using StackExchange.Redis directly for rate limiting
 
 // Register Resilience Pipelines
 builder.Services.Configure<ResiliencePipelinesOptions>(builder.Configuration.GetSection("Polly"));
@@ -198,32 +202,8 @@ builder.Services.AddDownstreamClient(options =>
     options.Timeout = TimeSpan.FromSeconds(30);
 });
 
-builder.Services.AddOpenTelemetry()
-    .ConfigureResource(resource => resource
-        .AddService("api-gateway", serviceVersion: Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0")
-        .AddAttributes(new[] { new KeyValuePair<string, object>("deployment.environment", builder.Environment.EnvironmentName) }))
-    .WithTracing(tracing => tracing
-        .AddAspNetCoreInstrumentation(options =>
-        {
-            options.RecordException = true;
-            options.Filter = httpContext => !httpContext.Request.Path.StartsWithSegments("/health");
-        })
-        .AddHttpClientInstrumentation(options =>
-        {
-            options.RecordException = true;
-        })
-        .AddSource("ApiGateway")
-        .AddJaegerExporter(options =>
-        {
-            options.AgentHost = builder.Configuration["Jaeger:AgentHost"] ?? "localhost";
-            options.AgentPort = int.Parse(builder.Configuration["Jaeger:AgentPort"] ?? "6831");
-        }))
-    .WithMetrics(metrics => metrics
-        .AddAspNetCoreInstrumentation()
-        .AddHttpClientInstrumentation()
-        .AddRuntimeInstrumentation()
-        .AddProcessInstrumentation()
-        .AddPrometheusExporter());
+// OpenTelemetry configuration
+builder.Services.AddApiGatewayTelemetry(builder.Configuration);
 
 builder.Services.AddControllers();
 
@@ -326,26 +306,5 @@ app.MapGet("/", () => Results.Redirect("/swagger"))
     .WithTags("Root");
 
 app.Run();
-
-public class GatewayHealthCheck : IHealthCheck
-{
-    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(HealthCheckResult.Healthy("Gateway is running"));
-    }
-}
-
-public class ActivityEnricher : ILogEventEnricher
-{
-    public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
-    {
-        var activity = Activity.Current;
-        if (activity != null)
-        {
-            logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("TraceId", activity.TraceId.ToString()));
-            logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty("SpanId", activity.SpanId.ToString()));
-        }
-    }
-}
 
 public partial class Program { }

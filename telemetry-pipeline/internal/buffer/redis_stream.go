@@ -15,8 +15,6 @@ import (
 var (
 	// ErrConsumerGroupExists is returned when consumer group already exists.
 	ErrConsumerGroupExists = errors.New("consumer group already exists")
-	// ErrNoMessages is returned when no messages are available.
-	ErrNoMessages = errors.New("no messages available")
 )
 
 // RedisStreamConfig holds configuration for Redis Stream buffer.
@@ -225,6 +223,17 @@ func (rs *RedisStream) claimStaleMessages(ctx context.Context, count int) ([]eve
 	}
 
 	return eventsList, nil
+}
+
+// ClaimStale retrieves events that have been delivered but not acknowledged
+// for at least minIdleTime (for crash recovery). Implements Buffer interface.
+func (rs *RedisStream) ClaimStale(ctx context.Context, count int, minIdleTime time.Duration) ([]events.Event, error) {
+	// Override the min idle time for this call
+	originalMinIdle := rs.claimMinIdleTime
+	rs.claimMinIdleTime = minIdleTime
+	defer func() { rs.claimMinIdleTime = originalMinIdle }()
+
+	return rs.claimStaleMessages(ctx, count)
 }
 
 // Ack acknowledges processed events using XACK.

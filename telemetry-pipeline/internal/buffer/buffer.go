@@ -15,6 +15,9 @@ type Buffer interface {
 	Enqueue(ctx context.Context, event events.Event) error
 	// Dequeue retrieves up to count events from the buffer.
 	Dequeue(ctx context.Context, count int) ([]events.Event, error)
+	// ClaimStale retrieves events that have been delivered but not acknowledged
+	// for at least minIdleTime (for crash recovery).
+	ClaimStale(ctx context.Context, count int, minIdleTime time.Duration) ([]events.Event, error)
 	// Ack acknowledges processed events by their IDs.
 	Ack(ctx context.Context, ids []string) error
 	// Pending returns the number of unacknowledged events in the buffer.
@@ -22,6 +25,9 @@ type Buffer interface {
 	// Close gracefully shuts down the buffer.
 	Close() error
 }
+
+// ErrNoMessages is returned when no messages are available.
+var ErrNoMessages = errors.New("no messages available")
 
 // ErrBufferFull is returned when the buffer is at capacity.
 var ErrBufferFull = errors.New("buffer full")
@@ -40,10 +46,11 @@ type inMemoryBuffer struct {
 }
 
 type bufferedEvent struct {
-	ID         string
-	Event      events.Event
-	EnqueuedAt time.Time
-	Delivered  bool // Whether this event has been dequeued but not acked
+	ID          string
+	Event       events.Event
+	EnqueuedAt  time.Time
+	Delivered   bool      // Whether this event has been dequeued but not acked
+	DeliveredAt time.Time // When the event was last delivered (for crash recovery)
 }
 
 // NewInMemoryBuffer creates a new in-memory buffer with the given capacity.
@@ -99,6 +106,7 @@ func (b *inMemoryBuffer) Dequeue(ctx context.Context, count int) ([]events.Event
 	var remaining []*bufferedEvent
 
 	dequeued := 0
+	now := time.Now()
 	for _, be := range b.events {
 		if dequeued >= count {
 			remaining = append(remaining, be)
@@ -107,11 +115,55 @@ func (b *inMemoryBuffer) Dequeue(ctx context.Context, count int) ([]events.Event
 
 		// Mark as delivered but keep in pending until acked
 		be.Delivered = true
+		be.DeliveredAt = now
 		// Include the buffer-assigned ID in the returned event
 		event := be.Event
 		event.ID = be.ID
 		result = append(result, event)
 		dequeued++
+		remaining = append(remaining, be)
+	}
+
+	b.events = remaining
+	return result, nil
+}
+
+// ClaimStale retrieves events that have been delivered but not acknowledged
+// for at least minIdleTime (for crash recovery).
+// Claimed events are REMOVED from the buffer (transferred to new consumer).
+func (b *inMemoryBuffer) ClaimStale(ctx context.Context, count int, minIdleTime time.Duration) ([]events.Event, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if b.closed {
+		return nil, ErrBufferClosed
+	}
+
+	if count <= 0 {
+		count = len(b.events)
+	}
+
+	var result []events.Event
+	var remaining []*bufferedEvent
+	now := time.Now()
+	claimed := 0
+
+	for _, be := range b.events {
+		if claimed >= count {
+			remaining = append(remaining, be)
+			continue
+		}
+
+		// Only claim events that are delivered but not acked, and have been idle long enough
+		if be.Delivered && now.Sub(be.DeliveredAt) >= minIdleTime {
+			// Remove from buffer (transfer ownership to new consumer)
+			event := be.Event
+			event.ID = be.ID
+			result = append(result, event)
+			claimed++
+			// Don't add to remaining - event is removed from buffer
+			continue
+		}
 		remaining = append(remaining, be)
 	}
 

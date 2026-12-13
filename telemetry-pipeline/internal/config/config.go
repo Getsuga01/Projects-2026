@@ -21,12 +21,12 @@ type ServerConfig struct {
 }
 
 type RedisConfig struct {
-	Addr         string
-	Password     string
-	DB           int
-	PoolSize     int
-	MinIdleConns int
-	StreamKey    string
+	Addr          string
+	Password      string
+	DB            int
+	PoolSize      int
+	MinIdleConns  int
+	StreamKey     string
 	ConsumerGroup string
 }
 

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Polly;
@@ -84,7 +85,7 @@ public static class ResiliencePipelines
 
         return new ResiliencePipelineBuilder<HttpResponseMessage>()
             // Add timeout as the outermost strategy
-            .AddTimeout(new TimeoutStrategyOptions<HttpResponseMessage>
+            .AddTimeout(new TimeoutStrategyOptions
             {
                 Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds),
                 OnTimeout = args =>
@@ -143,13 +144,13 @@ public static class ResiliencePipelines
                     {
                         logger.LogWarning(outcome.Exception, 
                             "Retry attempt {Attempt}/{MaxAttempts} after {Delay}ms due to: {ExceptionType}", 
-                            attempt, options.RetryCount, delay?.TotalMilliseconds, outcome.Exception.GetType().Name);
+                            attempt, options.RetryCount, delay.TotalMilliseconds, outcome.Exception.GetType().Name);
                     }
                     else if (outcome.Result != null)
                     {
                         logger.LogWarning(
                             "Retry attempt {Attempt}/{MaxAttempts} after {Delay}ms due to status code: {StatusCode}", 
-                            attempt, options.RetryCount, delay?.TotalMilliseconds, outcome.Result.StatusCode);
+                            attempt, options.RetryCount, delay.TotalMilliseconds, outcome.Result.StatusCode);
                     }
                     return default;
                 }
@@ -163,7 +164,7 @@ public static class ResiliencePipelines
                     .Handle<BrokenCircuitException>()
                     .Handle<TimeoutRejectedException>()
                     .HandleResult(r => !r.IsSuccessStatusCode),
-                FallbackAction = async (args, ct) =>
+                FallbackAction = args =>
                 {
                     logger.LogError("All resilience strategies exhausted, returning fallback response");
                     
@@ -186,7 +187,7 @@ public static class ResiliencePipelines
                     response.Headers.Add("X-Fallback", "true");
                     response.Headers.Add("X-Fallback-Reason", args.Outcome.Exception?.GetType().Name ?? "NonSuccessStatusCode");
                     
-                    return response;
+                    return ValueTask.FromResult(Outcome.FromResult(response));
                 }
             })
             .Build();
@@ -218,13 +219,17 @@ public static class ResiliencePipelines
                     .Handle<HttpRequestException>()
                     .Handle<TaskCanceledException>()
                     .HandleResult(r => !r.IsSuccessStatusCode),
-                FallbackAction = (args, ct) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                FallbackAction = args =>
                 {
-                    Content = new StringContent(
-                        System.Text.Json.JsonSerializer.Serialize(new FallbackResponse()),
-                        System.Text.Encoding.UTF8,
-                        "application/json")
-                })
+                    var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                    {
+                        Content = new StringContent(
+                            System.Text.Json.JsonSerializer.Serialize(new FallbackResponse()),
+                            System.Text.Encoding.UTF8,
+                            "application/json")
+                    };
+                    return ValueTask.FromResult(Outcome.FromResult(response));
+                }
             })
             .Build();
     }
@@ -261,9 +266,9 @@ public static class ResiliencePipelines
     /// <summary>
     /// Extension method to execute an async operation with the pipeline and trace context propagation.
     /// </summary>
-    public static async Task<HttpResponseMessage> ExecuteWithTraceAsync(
+    public static async ValueTask<HttpResponseMessage> ExecuteWithTraceAsync(
         this ResiliencePipeline<HttpResponseMessage> pipeline,
-        Func<CancellationToken, Task<HttpResponseMessage>> action,
+        Func<CancellationToken, ValueTask<HttpResponseMessage>> action,
         CancellationToken cancellationToken = default)
     {
         using var activity = ActivitySource.StartActivity("DownstreamCall", ActivityKind.Client);
@@ -276,12 +281,11 @@ public static class ResiliencePipelines
 
         try
         {
-            return await pipeline.ExecuteAsync(action, cancellationToken);
+            return await pipeline.ExecuteAsync<HttpResponseMessage>(ctx => action(cancellationToken), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-            activity?.RecordException(ex);
             throw;
         }
     }

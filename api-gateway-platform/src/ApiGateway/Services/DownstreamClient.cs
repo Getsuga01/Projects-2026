@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using ApiGateway.Polly;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly;
 
 namespace ApiGateway.Services;
 
@@ -32,28 +33,28 @@ public sealed class DownstreamClient : IDownstreamClient
     /// <inheritdoc />
     public async Task<TResponse?> GetAsync<TResponse>(string requestUri, CancellationToken cancellationToken = default)
     {
-        var response = await SendAsync(HttpMethod.Get, requestUri, null, cancellationToken);
+        var response = await SendAsync<object>(HttpMethod.Get, requestUri, null, cancellationToken);
         return await HandleResponseAsync<TResponse>(response, cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task<TResponse?> PostAsync<TRequest, TResponse>(string requestUri, TRequest request, CancellationToken cancellationToken = default)
     {
-        var response = await SendAsync(HttpMethod.Post, requestUri, request, cancellationToken);
+        var response = await SendAsync<TRequest>(HttpMethod.Post, requestUri, request, cancellationToken);
         return await HandleResponseAsync<TResponse>(response, cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task<TResponse?> PutAsync<TRequest, TResponse>(string requestUri, TRequest request, CancellationToken cancellationToken = default)
     {
-        var response = await SendAsync(HttpMethod.Put, requestUri, request, cancellationToken);
+        var response = await SendAsync<TRequest>(HttpMethod.Put, requestUri, request, cancellationToken);
         return await HandleResponseAsync<TResponse>(response, cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task<HttpResponseMessage> DeleteAsync(string requestUri, CancellationToken cancellationToken = default)
     {
-        return await SendAsync(HttpMethod.Delete, requestUri, null, cancellationToken);
+        return await SendAsync<object>(HttpMethod.Delete, requestUri, null, cancellationToken);
     }
 
     /// <inheritdoc />

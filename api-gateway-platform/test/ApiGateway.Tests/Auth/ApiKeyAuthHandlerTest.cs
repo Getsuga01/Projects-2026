@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using ApiGateway.Auth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -13,49 +14,48 @@ namespace ApiGateway.Tests.Auth;
 
 public class ApiKeyAuthHandlerTest
 {
-    private readonly ApiKeyAuthHandler _handler;
-    private readonly Mock<IOptionsMonitor<ApiKeyAuthOptions>> _optionsMock;
-    private readonly Mock<ILoggerFactory> _loggerFactoryMock;
-    private readonly Mock<ILogger<ApiKeyAuthHandler>> _loggerMock;
-    private readonly Mock<UrlEncoder> _urlEncoderMock;
+    private readonly IServiceProvider _serviceProvider;
     private readonly DefaultHttpContext _httpContext;
-    private readonly AuthenticationScheme _scheme;
 
     public ApiKeyAuthHandlerTest()
     {
-        _optionsMock = new Mock<IOptionsMonitor<ApiKeyAuthOptions>>();
-        _loggerFactoryMock = new Mock<ILoggerFactory>();
-        _loggerMock = new Mock<ILogger<ApiKeyAuthHandler>>();
-        _urlEncoderMock = new Mock<UrlEncoder>();
-        _httpContext = new DefaultHttpContext();
-        _scheme = new AuthenticationScheme("ApiKey", "ApiKey", typeof(ApiKeyAuthHandler));
-
-        _loggerFactoryMock.Setup(x => x.CreateLogger(It.IsAny<string>())).Returns(_loggerMock.Object);
-
-        _optionsMock.Setup(x => x.Get(It.IsAny<string>())).Returns(new ApiKeyAuthOptions
+        var services = new ServiceCollection();
+        
+        services.AddSingleton<IOptionsMonitor<ApiKeyAuthOptions>>(sp =>
         {
-            HeaderName = "X-Api-Key",
-            ValidApiKeys = new Dictionary<string, ClientIdentity>
+            var mock = new Mock<IOptionsMonitor<ApiKeyAuthOptions>>();
+            mock.Setup(x => x.Get(It.IsAny<string>())).Returns(new ApiKeyAuthOptions
             {
-                ["valid-api-key-123"] = new ClientIdentity
+                HeaderName = "X-Api-Key",
+                ValidApiKeys = new Dictionary<string, ClientIdentity>
                 {
-                    ClientId = "test-client",
-                    Name = "Test Client",
-                    Scopes = new[] { "read", "write" }
-                },
-                ["another-valid-key-456"] = new ClientIdentity
-                {
-                    ClientId = "another-client",
-                    Name = "Another Client",
-                    Scopes = new[] { "read" }
+                    ["valid-api-key-123"] = new ClientIdentity
+                    {
+                        ClientId = "test-client",
+                        Name = "Test Client",
+                        Scopes = new[] { "read", "write" }
+                    },
+                    ["another-valid-key-456"] = new ClientIdentity
+                    {
+                        ClientId = "another-client",
+                        Name = "Another Client",
+                        Scopes = new[] { "read" }
+                    }
                 }
-            }
+            });
+            return mock.Object;
         });
 
-        _handler = new ApiKeyAuthHandler(
-            _optionsMock.Object,
-            _loggerFactoryMock.Object,
-            _urlEncoderMock.Object);
+        services.AddSingleton<ILoggerFactory>(sp => new Mock<ILoggerFactory>().Object);
+        services.AddSingleton<UrlEncoder>(UrlEncoder.Default);
+        services.AddAuthentication("ApiKey")
+            .AddScheme<ApiKeyAuthOptions, ApiKeyAuthHandler>("ApiKey", _ => { });
+
+        _serviceProvider = services.BuildServiceProvider();
+        _httpContext = new DefaultHttpContext
+        {
+            RequestServices = _serviceProvider
+        };
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class ApiKeyAuthHandlerTest
         _httpContext.Request.Headers["X-Api-Key"] = "valid-api-key-123";
 
         // Act
-        var result = await _handler.AuthenticateAsync(_httpContext);
+        var result = await _httpContext.AuthenticateAsync("ApiKey");
 
         // Assert
         Assert.NotNull(result);
@@ -84,7 +84,7 @@ public class ApiKeyAuthHandlerTest
         _httpContext.Request.Headers["X-Api-Key"] = "invalid-api-key";
 
         // Act
-        var result = await _handler.AuthenticateAsync(_httpContext);
+        var result = await _httpContext.AuthenticateAsync("ApiKey");
 
         // Assert
         Assert.NotNull(result);
@@ -98,7 +98,7 @@ public class ApiKeyAuthHandlerTest
         // Arrange - no X-Api-Key header
 
         // Act
-        var result = await _handler.AuthenticateAsync(_httpContext);
+        var result = await _httpContext.AuthenticateAsync("ApiKey");
 
         // Assert
         Assert.NotNull(result);
@@ -113,7 +113,7 @@ public class ApiKeyAuthHandlerTest
         _httpContext.Request.Headers["X-Api-Key"] = "another-valid-key-456";
 
         // Act
-        var result = await _handler.AuthenticateAsync(_httpContext);
+        var result = await _httpContext.AuthenticateAsync("ApiKey");
 
         // Assert
         Assert.True(result.Succeeded);

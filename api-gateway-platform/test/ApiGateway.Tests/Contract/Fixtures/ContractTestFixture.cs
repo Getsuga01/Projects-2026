@@ -1,9 +1,12 @@
+using System.Net;
 using System.Net.Http;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using StackExchange.Redis;
+using Xunit;
 
 namespace ApiGateway.Tests.Contract.Fixtures;
 
@@ -84,27 +87,56 @@ public sealed class ContractTestFixture : WebApplicationFactory<Program>, IAsync
                 var mockDb = new Mock<IDatabaseAsync>();
                 
                 // Mock SortedSetLengthAsync to return 0 (no rate limiting in tests)
-                mockDb.Setup(db => db.SortedSetLengthAsync(It.IsAny<RedisKey>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<Order>(), It.IsAny<CancellationToken>()))
+                // New API: (RedisKey key, long min, long max, Exclude exclude = Exclude.None, CommandFlags flags = CommandFlags.None)
+                mockDb.Setup(db => db.SortedSetLengthAsync(
+                    It.IsAny<RedisKey>(), 
+                    It.IsAny<long>(), 
+                    It.IsAny<long>(), 
+                    It.IsAny<Exclude>(), 
+                    It.IsAny<CommandFlags>()))
                     .ReturnsAsync(0);
                 
                 // Mock SortedSetRemoveRangeByScoreAsync
-                mockDb.Setup(db => db.SortedSetRemoveRangeByScoreAsync(It.IsAny<RedisKey>(), It.IsAny<double>(), It.IsAny<double>(), It.IsAny<CancellationToken>()))
+                // New API: (RedisKey key, double min, double max, Exclude exclude = Exclude.None, CommandFlags flags = CommandFlags.None)
+                mockDb.Setup(db => db.SortedSetRemoveRangeByScoreAsync(
+                    It.IsAny<RedisKey>(), 
+                    It.IsAny<double>(), 
+                    It.IsAny<double>(), 
+                    It.IsAny<Exclude>(), 
+                    It.IsAny<CommandFlags>()))
                     .ReturnsAsync(0);
                 
                 // Mock SortedSetAddAsync
-                mockDb.Setup(db => db.SortedSetAddAsync(It.IsAny<RedisKey>(), It.IsAny<RedisValue>(), It.IsAny<double>(), It.IsAny<CancellationToken>()))
+                // New API: (RedisKey key, RedisValue value, double score, When when = When.Always, CommandFlags flags = CommandFlags.None)
+                mockDb.Setup(db => db.SortedSetAddAsync(
+                    It.IsAny<RedisKey>(), 
+                    It.IsAny<RedisValue>(), 
+                    It.IsAny<double>(), 
+                    It.IsAny<When>(), 
+                    It.IsAny<CommandFlags>()))
                     .ReturnsAsync(true);
                 
                 // Mock KeyExpireAsync
-                mockDb.Setup(db => db.KeyExpireAsync(It.IsAny<RedisKey>(), It.IsAny<TimeSpan>(), It.IsAny<CommandFlags>(), It.IsAny<CancellationToken>()))
+                // New API: (RedisKey key, TimeSpan expiry, ExpireWhen expireWhen = ExpireWhen.Always, CommandFlags flags = CommandFlags.None)
+                mockDb.Setup(db => db.KeyExpireAsync(
+                    It.IsAny<RedisKey>(), 
+                    It.IsAny<TimeSpan>(), 
+                    It.IsAny<ExpireWhen>(), 
+                    It.IsAny<CommandFlags>()))
                     .ReturnsAsync(true);
                 
                 // Mock SortedSetRangeByRankAsync
-                mockDb.Setup(db => db.SortedSetRangeByRankAsync(It.IsAny<RedisKey>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<Order>(), It.IsAny<CancellationToken>()))
+                // New API: (RedisKey key, long start, long stop, Order order = Order.Ascending, CommandFlags flags = CommandFlags.None)
+                mockDb.Setup(db => db.SortedSetRangeByRankAsync(
+                    It.IsAny<RedisKey>(), 
+                    It.IsAny<long>(), 
+                    It.IsAny<long>(), 
+                    It.IsAny<Order>(), 
+                    It.IsAny<CommandFlags>()))
                     .ReturnsAsync(Array.Empty<RedisValue>());
                 
-                mock.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(mockDb.Object);
-                mock.Setup(m => m.GetEndPoints()).Returns(Array.Empty<EndPoint>());
+                mock.Setup(m => m.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(mockDb.As<IDatabase>().Object);
+                mock.Setup(m => m.GetEndPoints(It.IsAny<bool>())).Returns(Array.Empty<EndPoint>());
                 
                 return mock.Object;
             });

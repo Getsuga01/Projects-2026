@@ -8,6 +8,8 @@ import (
 
 	"github.com/portifolio/telemetry-pipeline/internal/buffer"
 	"github.com/portifolio/telemetry-pipeline/internal/events"
+	"github.com/portifolio/telemetry-pipeline/internal/observability"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // WorkerPoolConfig holds configuration for the worker pool.
@@ -28,6 +30,10 @@ type WorkerPoolConfig struct {
 	MaxRetries int
 	// RecoveryHandler handles events that exceed max retries (dead letter).
 	RecoveryHandler RecoveryHandler
+	// Metrics is the observability metrics instance.
+	Metrics *observability.Metrics
+	// Tracer is the observability tracer instance.
+	Tracer *observability.Tracer
 }
 
 // WorkerPool manages a pool of workers that consume events from a buffer.
@@ -93,6 +99,16 @@ func NewWorkerPool(config WorkerPoolConfig) (*WorkerPool, error) {
 	}
 
 	return wp, nil
+}
+
+// SetMetrics sets the observability metrics for the worker pool.
+func (wp *WorkerPool) SetMetrics(m *observability.Metrics) {
+	wp.config.Metrics = m
+}
+
+// SetTracer sets the observability tracer for the worker pool.
+func (wp *WorkerPool) SetTracer(t *observability.Tracer) {
+	wp.config.Tracer = t
 }
 
 // Start begins processing events from the buffer.
@@ -209,8 +225,14 @@ func (w *worker) run(ctx context.Context) {
 			w.active.Store(true)
 			// Track in-flight events
 			w.pool.inFlight.Add(int64(len(batch)))
+			if w.pool.config.Metrics != nil {
+				w.pool.config.Metrics.UpdateInFlight(w.pool.inFlight.Load())
+			}
 			w.processBatch(ctx, batch)
 			w.pool.inFlight.Add(-int64(len(batch)))
+			if w.pool.config.Metrics != nil {
+				w.pool.config.Metrics.UpdateInFlight(w.pool.inFlight.Load())
+			}
 			w.active.Store(false)
 		}
 	}
@@ -218,19 +240,43 @@ func (w *worker) run(ctx context.Context) {
 
 // processBatch processes a batch of events with retry logic.
 func (w *worker) processBatch(ctx context.Context, batch []events.Event) {
-	processingCtx, cancel := context.WithTimeout(ctx, w.pool.config.ProcessingTimeout)
-	defer cancel()
+	// Start trace span for batch processing
+	var processingCtx context.Context
+	var cancel context.CancelFunc
+	var span trace.Span
+	if w.pool.config.Tracer != nil && w.pool.config.Tracer.Enabled {
+		processingCtx, span = w.pool.config.Tracer.StartSpanWithAttributes(ctx, "consumer.process_batch",
+			observability.IntAttribute("batch_size", len(batch)),
+			observability.StringAttribute("worker_id", string(rune('0'+w.id))),
+		)
+		// Apply timeout to the traced context
+		processingCtx, cancel = context.WithTimeout(processingCtx, w.pool.config.ProcessingTimeout)
+		defer cancel()
+		defer span.End()
+	} else {
+		processingCtx, cancel = context.WithTimeout(ctx, w.pool.config.ProcessingTimeout)
+		defer cancel()
+	}
+
+	batchStartTime := time.Now()
 
 	// Try to process the batch
 	err := w.processWithRetry(processingCtx, batch)
 	if err != nil {
 		// All retries exhausted - send to dead letter queue
+		if w.pool.config.Metrics != nil {
+			w.pool.config.Metrics.RecordProcessed("failed")
+			w.pool.config.Metrics.RecordFailed("max_retries_exceeded")
+		}
 		if w.pool.config.RecoveryHandler != nil {
 			for _, e := range batch {
 				_ = w.pool.config.RecoveryHandler.HandleFailedEvent(ctx, e, err)
 			}
 		}
 		// Don't ack - let them be reclaimed on restart
+		if w.pool.config.Tracer != nil {
+			observability.RecordError(processingCtx, err)
+		}
 		return
 	}
 
@@ -240,6 +286,28 @@ func (w *worker) processBatch(ctx context.Context, batch []events.Event) {
 		ids[i] = e.ID
 	}
 	_ = w.pool.config.Buffer.Ack(processingCtx, ids)
+
+	// Record metrics
+	if w.pool.config.Metrics != nil {
+		w.pool.config.Metrics.RecordProcessed("success")
+		duration := time.Since(batchStartTime).Seconds()
+		w.pool.config.Metrics.RecordBatchDuration(string(rune('0'+w.id)), duration)
+
+		// Record per-event processing latency (ingestion to processing complete)
+		for _, e := range batch {
+			if e.Timestamp > 0 {
+				latency := time.Since(time.UnixMilli(e.Timestamp)).Seconds()
+				w.pool.config.Metrics.RecordProcessingLatency(e.Service, latency)
+			}
+		}
+	}
+
+	if w.pool.config.Tracer != nil {
+		observability.SetAttributes(processingCtx,
+			observability.StringAttribute("status", "success"),
+			observability.Float64Attribute("duration_seconds", time.Since(batchStartTime).Seconds()),
+		)
+	}
 }
 
 // processWithRetry attempts to process a batch with retries.
@@ -256,6 +324,16 @@ func (w *worker) processWithRetry(ctx context.Context, batch []events.Event) err
 				return ctx.Err()
 			case <-w.stopCh:
 				return context.Canceled
+			}
+
+			// Record retry metric
+			if w.pool.config.Metrics != nil {
+				w.pool.config.Metrics.RecordRetry(attempt)
+			}
+			if w.pool.config.Tracer != nil {
+				observability.AddEvent(ctx, "retry_attempt",
+					observability.IntAttribute("attempt", attempt),
+				)
 			}
 		}
 
@@ -284,8 +362,23 @@ func (w *worker) processBatchOnce(ctx context.Context, batch []events.Event) err
 		case <-w.stopCh:
 			return context.Canceled
 		default:
-			err := w.pool.config.AggregatorChan.Send(ctx, e)
+			// Start span for individual event processing
+			eventCtx := ctx
+			var span trace.Span
+			if w.pool.config.Tracer != nil && w.pool.config.Tracer.Enabled {
+				eventCtx, span = w.pool.config.Tracer.StartSpanWithAttributes(ctx, "consumer.process_event",
+					observability.StringAttribute("trace_id", e.TraceID),
+					observability.StringAttribute("service", e.Service),
+					observability.StringAttribute("metric", e.Metric),
+				)
+				defer span.End()
+			}
+
+			err := w.pool.config.AggregatorChan.Send(eventCtx, e)
 			if err != nil {
+				if w.pool.config.Tracer != nil && w.pool.config.Tracer.Enabled {
+					observability.RecordError(eventCtx, err)
+				}
 				return err
 			}
 		}

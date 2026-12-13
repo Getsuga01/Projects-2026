@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/portifolio/telemetry-pipeline/internal/anomaly"
+	"github.com/portifolio/telemetry-pipeline/internal/observability"
+	"go.opentelemetry.io/otel/trace"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -26,6 +28,10 @@ type AlertSinkConfig struct {
 	BatchSize int
 	// BatchTimeout is the max time to wait before flushing a partial batch.
 	BatchTimeout time.Duration
+	// Metrics is the observability metrics instance.
+	Metrics *observability.Metrics
+	// Tracer is the observability tracer instance.
+	Tracer *observability.Tracer
 }
 
 // DefaultAlertSinkConfig returns a default configuration.
@@ -232,9 +238,27 @@ func (s *AlertSink) flushBatchUnsafe() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	batchStartTime := time.Now()
+	batchSize := len(s.batch)
+
+	// Start trace span for batch write
+	var span trace.Span
+	if s.config.Tracer != nil && s.config.Tracer.Enabled {
+		ctx, span = s.config.Tracer.StartSpanWithAttributes(ctx, "alert_sink.flush_batch",
+			observability.IntAttribute("batch_size", batchSize),
+		)
+		defer span.End()
+	}
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		log.Printf("%s Failed to begin transaction: %v", s.config.LogPrefix, err)
+		if s.config.Metrics != nil {
+			s.config.Metrics.RecordAlertFailed("tx_begin_failed")
+		}
+		if s.config.Tracer != nil {
+			observability.RecordError(ctx, err)
+		}
 		return
 	}
 
@@ -246,6 +270,12 @@ func (s *AlertSink) flushBatchUnsafe() {
 	`)
 	if err != nil {
 		log.Printf("%s Failed to prepare statement: %v", s.config.LogPrefix, err)
+		if s.config.Metrics != nil {
+			s.config.Metrics.RecordAlertFailed("stmt_prepare_failed")
+		}
+		if s.config.Tracer != nil {
+			observability.RecordError(ctx, err)
+		}
 		tx.Rollback()
 		return
 	}
@@ -281,6 +311,12 @@ func (s *AlertSink) flushBatchUnsafe() {
 		)
 		if err != nil {
 			log.Printf("%s Failed to insert alert: %v", s.config.LogPrefix, err)
+			if s.config.Metrics != nil {
+				s.config.Metrics.RecordAlertFailed("insert_failed")
+			}
+			if s.config.Tracer != nil {
+				observability.RecordError(ctx, err)
+			}
 			tx.Rollback()
 			return
 		}
@@ -288,7 +324,29 @@ func (s *AlertSink) flushBatchUnsafe() {
 
 	if err := tx.Commit(); err != nil {
 		log.Printf("%s Failed to commit transaction: %v", s.config.LogPrefix, err)
+		if s.config.Metrics != nil {
+			s.config.Metrics.RecordAlertFailed("tx_commit_failed")
+		}
+		if s.config.Tracer != nil {
+			observability.RecordError(ctx, err)
+		}
 		return
+	}
+
+	// Record success metrics
+	if s.config.Metrics != nil {
+		for _, alert := range s.batch {
+			s.config.Metrics.RecordAlertStored(alert.Key.Service, alert.Key.Metric)
+		}
+		s.config.Metrics.RecordAlertBatchDuration(time.Since(batchStartTime).Seconds())
+		s.config.Metrics.RecordAlertBatchSize(float64(batchSize))
+	}
+
+	if s.config.Tracer != nil {
+		observability.SetAttributes(ctx,
+			observability.StringAttribute("status", "success"),
+			observability.Float64Attribute("duration_seconds", time.Since(batchStartTime).Seconds()),
+		)
 	}
 
 	// Clear batch

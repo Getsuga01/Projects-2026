@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/portifolio/telemetry-pipeline/internal/events"
+	"github.com/portifolio/telemetry-pipeline/internal/observability"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // AggregatorConfig holds configuration for the aggregator.
@@ -18,6 +20,10 @@ type AggregatorConfig struct {
 	FlushInterval time.Duration
 	// OutputBuffer is the buffer size for the output channel.
 	OutputBuffer int
+	// Metrics is the observability metrics instance.
+	Metrics *observability.Metrics
+	// Tracer is the observability tracer instance.
+	Tracer *observability.Tracer
 }
 
 // DefaultAggregatorConfig returns a default configuration.
@@ -125,6 +131,18 @@ func (a *Aggregator) Process(ctx context.Context, event events.Event) error {
 		return nil // Skip events with nil value
 	}
 
+	// Start trace span for event processing
+	var span trace.Span
+	if a.config.Tracer != nil && a.config.Tracer.Enabled {
+		ctx, span = a.config.Tracer.StartSpanWithAttributes(ctx, "aggregator.process_event",
+			observability.StringAttribute("trace_id", event.TraceID),
+			observability.StringAttribute("service", event.Service),
+			observability.StringAttribute("metric", event.Metric),
+			observability.Float64Attribute("value", *event.Value),
+		)
+		defer span.End()
+	}
+
 	key := WindowKey{
 		Service: event.Service,
 		Metric:  event.Metric,
@@ -133,6 +151,11 @@ func (a *Aggregator) Process(ctx context.Context, event events.Event) error {
 	wa := a.windowMgr.GetWindow(key, event.Timestamp)
 	if wa != nil {
 		wa.Add(*event.Value)
+	}
+
+	// Record metrics
+	if a.config.Metrics != nil {
+		a.config.Metrics.RecordAggregatorEvent(event.Service, event.Metric)
 	}
 
 	return nil
@@ -149,15 +172,31 @@ func (a *Aggregator) flushLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-a.flushTicker.C:
+			flushStartTime := time.Now()
 			results := a.windowMgr.CloseExpiredWindows()
 			for _, r := range results {
 				select {
 				case a.outputCh <- r:
+					// Record metrics for emitted window
+					if a.config.Metrics != nil {
+						a.config.Metrics.RecordWindowEmitted(r.Key.Service, r.Key.Metric)
+						a.config.Metrics.RecordWindowDuration(r.Key.Service, time.Since(flushStartTime).Seconds())
+					}
+					// Trace context for window emission
+					if a.config.Tracer != nil && a.config.Tracer.Enabled {
+						// The window result will be processed by detector downstream
+						_ = r // Window result emitted
+					}
 				case <-a.stopCh:
 					return
 				case <-ctx.Done():
 					return
 				}
+			}
+
+			// Update active windows gauge
+			if a.config.Metrics != nil {
+				a.config.Metrics.UpdateActiveWindows(a.windowMgr.GetOpenWindowCount())
 			}
 		}
 	}

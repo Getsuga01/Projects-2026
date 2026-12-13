@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/portifolio/telemetry-pipeline/internal/aggregator"
+	"github.com/portifolio/telemetry-pipeline/internal/observability"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // DetectionMethod represents the anomaly detection algorithm.
@@ -33,6 +35,10 @@ type DetectorConfig struct {
 	WindowSize int
 	// AlertCooldown is the minimum time between alerts for the same key.
 	AlertCooldown time.Duration
+	// Metrics is the observability metrics instance.
+	Metrics *observability.Metrics
+	// Tracer is the observability tracer instance.
+	Tracer *observability.Tracer
 }
 
 // DefaultDetectorConfig returns a default configuration.
@@ -322,6 +328,20 @@ func (d *Detector) Process(ctx context.Context, wr *aggregator.WindowResult) err
 		return nil
 	}
 
+	processStartTime := time.Now()
+
+	// Start trace span for anomaly detection
+	var span trace.Span
+	if d.config.Tracer != nil && d.config.Tracer.Enabled {
+		ctx, span = d.config.Tracer.StartSpanWithAttributes(ctx, "anomaly.detector.process",
+			observability.StringAttribute("service", wr.Key.Service),
+			observability.StringAttribute("metric", wr.Key.Metric),
+			observability.Float64Attribute("window_avg", wr.Avg),
+			observability.IntAttribute("window_count", int(wr.Count)),
+		)
+		defer span.End()
+	}
+
 	key := wr.Key
 	value := wr.Avg
 
@@ -335,6 +355,20 @@ func (d *Detector) Process(ctx context.Context, wr *aggregator.WindowResult) err
 
 	// Check for anomaly and update tracker atomically
 	zScore, mean, stdDev, shouldAlert := tracker.CheckAndAdd(value, d.config.Threshold)
+
+	// Record metrics
+	if d.config.Metrics != nil {
+		d.config.Metrics.RecordDetectorLatency(wr.Key.Service, time.Since(processStartTime).Seconds())
+		d.config.Metrics.UpdateZScore(wr.Key.Service, wr.Key.Metric, zScore)
+
+		if shouldAlert && tracker.CanAlert(d.config.AlertCooldown) {
+			d.config.Metrics.RecordAnomaly(wr.Key.Service, wr.Key.Metric, string(d.config.Method))
+			d.config.Metrics.RecordDetectorCheck("anomaly")
+		} else {
+			d.config.Metrics.RecordDetectorCheck("normal")
+		}
+	}
+
 	if shouldAlert && tracker.CanAlert(d.config.AlertCooldown) {
 		alert := &AnomalyAlert{
 			Key:       key,
@@ -347,6 +381,16 @@ func (d *Detector) Process(ctx context.Context, wr *aggregator.WindowResult) err
 			Window:    wr,
 		}
 		tracker.RecordAlert()
+
+		if d.config.Tracer != nil {
+			observability.SetAttributes(ctx,
+				observability.StringAttribute("alert", "true"),
+				observability.Float64Attribute("z_score", zScore),
+				observability.Float64Attribute("mean", mean),
+				observability.Float64Attribute("std_dev", stdDev),
+				observability.StringAttribute("method", string(d.config.Method)),
+			)
+		}
 
 		select {
 		case d.alertCh <- alert:

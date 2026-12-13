@@ -7,33 +7,8 @@ import (
 
 	"github.com/portifolio/telemetry-pipeline/internal/buffer"
 	"github.com/portifolio/telemetry-pipeline/internal/events"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promauto"
-)
-
-var (
-	ingestRequestsTotal = promauto.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "ingest_requests_total",
-			Help: "Total number of ingest requests by status",
-		},
-		[]string{"status"},
-	)
-
-	ingestBufferPending = promauto.NewGauge(
-		prometheus.GaugeOpts{
-			Name: "ingest_buffer_pending",
-			Help: "Current number of pending events in buffer",
-		},
-	)
-
-	ingestEventSize = promauto.NewHistogram(
-		prometheus.HistogramOpts{
-			Name:    "ingest_event_size_bytes",
-			Help:    "Size of ingested events in bytes",
-			Buckets: prometheus.ExponentialBuckets(100, 2, 10),
-		},
-	)
+	"github.com/portifolio/telemetry-pipeline/internal/observability"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // IngestHandlerConfig holds configuration for the ingest handler.
@@ -48,6 +23,8 @@ type IngestHandler struct {
 	buffer            buffer.Buffer
 	config            IngestHandlerConfig
 	backpressureLimit int64
+	metrics           *observability.Metrics
+	tracer            *observability.Tracer
 }
 
 // NewIngestHandler creates a new ingest handler.
@@ -65,17 +42,49 @@ func NewIngestHandler(buf buffer.Buffer, config IngestHandlerConfig) *IngestHand
 	}
 }
 
+// SetMetrics sets the observability metrics for the handler.
+func (h *IngestHandler) SetMetrics(m *observability.Metrics) {
+	h.metrics = m
+}
+
+// SetTracer sets the observability tracer for the handler.
+func (h *IngestHandler) SetTracer(t *observability.Tracer) {
+	h.tracer = t
+}
+
 // ServeHTTP handles the HTTP request for ingestion.
 func (h *IngestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	startTime := time.Now()
+
+	// Start trace span if tracer is available
+	var span trace.Span
+	if h.tracer != nil && h.tracer.Enabled {
+		ctx, span = h.tracer.StartSpanWithAttributes(ctx, "ingest",
+			observability.StringAttribute("http.method", r.Method),
+			observability.StringAttribute("http.path", r.URL.Path),
+		)
+		defer span.End()
+	}
 
 	// Update buffer pending metric
-	pending := h.buffer.Pending()
-	ingestBufferPending.Set(float64(pending))
+	pending := int64(0)
+	if h.buffer != nil {
+		pending = h.buffer.Pending()
+	}
+	if h.metrics != nil {
+		h.metrics.UpdateBufferPending(pending)
+	}
 
 	// Check backpressure
 	if h.shouldApplyBackpressure(pending) {
-		ingestRequestsTotal.WithLabelValues("429").Inc()
+		if h.metrics != nil {
+			h.metrics.RecordRejected("backpressure")
+			h.metrics.RecordIngestDuration("429", time.Since(startTime).Seconds())
+		}
+		if h.tracer != nil {
+			observability.RecordError(ctx, buffer.ErrBufferFull)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"error":"buffer near capacity, try again later"}`))
@@ -84,7 +93,10 @@ func (h *IngestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Only accept POST
 	if r.Method != http.MethodPost {
-		ingestRequestsTotal.WithLabelValues("405").Inc()
+		if h.metrics != nil {
+			h.metrics.RecordRejected("method_not_allowed")
+			h.metrics.RecordIngestDuration("405", time.Since(startTime).Seconds())
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		_, _ = w.Write([]byte(`{"error":"method not allowed"}`))
@@ -94,7 +106,13 @@ func (h *IngestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Parse JSON body
 	var event events.Event
 	if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
-		ingestRequestsTotal.WithLabelValues("400").Inc()
+		if h.metrics != nil {
+			h.metrics.RecordRejected("validation")
+			h.metrics.RecordIngestDuration("400", time.Since(startTime).Seconds())
+		}
+		if h.tracer != nil {
+			observability.RecordError(ctx, err)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid JSON payload"}`))
@@ -103,7 +121,13 @@ func (h *IngestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Validate event
 	if err := event.Validate(); err != nil {
-		ingestRequestsTotal.WithLabelValues("400").Inc()
+		if h.metrics != nil {
+			h.metrics.RecordRejected("validation")
+			h.metrics.RecordIngestDuration("400", time.Since(startTime).Seconds())
+		}
+		if h.tracer != nil {
+			observability.RecordError(ctx, err)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"` + err.Error() + `"}`))
@@ -112,7 +136,9 @@ func (h *IngestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Record event size
 	eventBytes, _ := json.Marshal(event)
-	ingestEventSize.Observe(float64(len(eventBytes)))
+	if h.metrics != nil {
+		h.metrics.RecordEventSize(float64(len(eventBytes)))
+	}
 
 	// Convert to non-pointer value for storage
 	storageEvent := event
@@ -121,24 +147,56 @@ func (h *IngestHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		storageEvent.Value = &v
 	}
 
+	// Add trace context to event if available
+	if h.tracer != nil && h.tracer.Enabled {
+		storageEvent.TraceID = observability.TraceID(ctx)
+		if storageEvent.TraceID == "" {
+			storageEvent.TraceID = event.TraceID // Use client-provided trace ID
+		}
+	}
+
 	// Enqueue event
-	if err := h.buffer.Enqueue(ctx, storageEvent); err != nil {
-		if err == buffer.ErrBufferFull {
-			ingestRequestsTotal.WithLabelValues("429").Inc()
+	if h.buffer != nil {
+		if err := h.buffer.Enqueue(ctx, storageEvent); err != nil {
+			if err == buffer.ErrBufferFull {
+				if h.metrics != nil {
+					h.metrics.RecordRejected("backpressure")
+					h.metrics.RecordIngestDuration("429", time.Since(startTime).Seconds())
+				}
+				if h.tracer != nil {
+					observability.RecordError(ctx, err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":"buffer full"}`))
+				return
+			}
+			if h.metrics != nil {
+				h.metrics.RecordRejected("internal_error")
+				h.metrics.RecordIngestDuration("500", time.Since(startTime).Seconds())
+			}
+			if h.tracer != nil {
+				observability.RecordError(ctx, err)
+			}
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"error":"buffer full"}`))
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"internal server error"}`))
 			return
 		}
-		ingestRequestsTotal.WithLabelValues("500").Inc()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"error":"internal server error"}`))
-		return
 	}
 
 	// Success
-	ingestRequestsTotal.WithLabelValues("202").Inc()
+	if h.metrics != nil {
+		h.metrics.RecordIngested(event.Service, event.Metric)
+		h.metrics.RecordIngestDuration("202", time.Since(startTime).Seconds())
+	}
+	if h.tracer != nil && h.tracer.Enabled {
+		observability.SetAttributes(ctx,
+			observability.StringAttribute("service", event.Service),
+			observability.StringAttribute("metric", event.Metric),
+			observability.Float64Attribute("value", event.GetValue()),
+		)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = w.Write([]byte(`{"status":"accepted"}`))

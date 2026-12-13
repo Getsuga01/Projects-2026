@@ -112,12 +112,47 @@ Health check endpoint.
 Prometheus metrics exposition endpoint.
 
 **Key Metrics:**
-- `events_ingested_total` — Counter of accepted events
-- `events_rejected_total` — Counter of rejected events (429)
-- `events_processed_total` — Counter of processed events
-- `anomalies_detected_total` — Counter of detected anomalies
+
+**Ingestion:**
+- `events_ingested_total{service,metric}` — Counter of accepted events by service/metric
+- `events_rejected_total{reason}` — Counter of rejected events (backpressure, validation, internal_error)
+- `ingest_request_duration_seconds{status}` — Histogram of HTTP request latency by status code
+- `ingest_event_size_bytes` — Histogram of ingested event sizes
+
+**Buffer:**
 - `buffer_pending` — Gauge of pending messages in Redis Stream
-- `http_request_duration_seconds` — Histogram of HTTP request latency
+- `buffer_capacity` — Maximum buffer capacity
+- `buffer_utilization{stream}` — Buffer utilization ratio (pending/capacity)
+
+**Consumer:**
+- `events_processed_total{status}` — Counter of processed events (success, failed, retried)
+- `events_failed_total{error_type}` — Counter of events failed after all retries
+- `consumer_batch_duration_seconds{worker}` — Histogram of batch processing duration
+- `consumer_processing_latency_seconds{service}` — End-to-end latency from ingestion to processing
+- `consumer_retries_total{attempt}` — Counter of retry attempts
+- `consumer_in_flight` — Gauge of events currently being processed
+
+**Aggregator:**
+- `aggregator_windows_emitted_total{service,metric}` — Counter of emitted aggregation windows
+- `aggregator_windows_active` — Gauge of currently open windows
+- `aggregator_events_received_total{service,metric}` — Counter of events received by aggregator
+- `aggregator_window_duration_seconds{service}` — Histogram of window processing duration
+
+**Anomaly Detector:**
+- `anomalies_detected_total{service,metric,method}` — Counter of detected anomalies (zscore/ewma)
+- `detector_checks_total{result}` — Counter of detection checks (normal/anomaly)
+- `detector_z_score{service,metric}` — Gauge of current z-score
+- `detector_processing_latency_seconds{service}` — Histogram of detection processing latency
+
+**Alert Sink:**
+- `alerts_stored_total{service,metric}` — Counter of alerts stored in PostgreSQL
+- `alerts_failed_total{error_type}` — Counter of failed alert storage
+- `alert_batch_duration_seconds` — Histogram of alert batch write duration
+- `alert_batch_size` — Histogram of alerts per batch
+
+**System:**
+- `go_info{version}` — Go runtime version info
+- Standard Go runtime metrics (goroutines, GC, memory, etc.)
 
 ## Configuration
 
@@ -177,7 +212,21 @@ Access at `http://localhost:9090`. Pre-configured to scrape:
 
 ### OpenTelemetry
 
-Traces exported to OTLP endpoint (default: `http://localhost:4317`). Configured via `otel-collector-config.yml` to forward to Tempo (if available) and log to stdout.
+Distributed tracing is implemented using OpenTelemetry Go SDK with OTLP export.
+
+**Configuration:**
+- `OTEL_ENABLED` — Enable/disable tracing (default: true)
+- `OTEL_ENDPOINT` — OTLP gRPC/HTTP endpoint (default: http://localhost:4317)
+- `OTEL_SERVICE_NAME` — Service name for traces (default: telemetry-pipeline)
+
+**Trace Context Propagation:**
+- W3C TraceContext format via HTTP headers
+- Propagated across: Ingestion → Worker Pool → Aggregator → Anomaly Detector → Alert Sink
+- Each span includes: service name, operation name, attributes (service, metric, trace_id, values)
+
+**Exporters:**
+- OTLP gRPC (primary) with fallback to OTLP HTTP
+- Configured via `otel-collector-config.yml` to forward to Tempo/Jaeger and log to stdout
 
 ### Grafana Dashboards
 
@@ -186,6 +235,16 @@ Import dashboards for:
 - Redis Stream lag
 - PostgreSQL performance
 - Custom business metrics (events ingested, anomalies detected)
+- Distributed tracing (via Tempo/Jaeger)
+
+### Structured Logging
+
+All components use structured logging with trace IDs for correlation:
+- Ingestion logs: request status, trace ID, service, metric
+- Consumer logs: batch processing, retries, acknowledgments
+- Aggregator logs: window emission, late events
+- Detector logs: anomaly detection, z-scores, alerts fired
+- Alert sink logs: batch writes, storage errors
 
 ## Project Structure
 

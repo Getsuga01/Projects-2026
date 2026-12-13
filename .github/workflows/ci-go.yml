@@ -160,7 +160,7 @@ jobs:
           sleep 10
           curl -f http://localhost:8080/health || exit 1
       - name: Run k6 Load Test
-        uses: grafana/k6-action@v0.2.0
+        uses: grafana/k6-action@v0.3.1
         with:
           filename: tests/load/loadtest.js
           env: |

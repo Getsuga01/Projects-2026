@@ -6,7 +6,7 @@ java 21.0.2-temurin
 maven 3.9.6
 dotnet 9.0.100
 python 3.11.7
-go 1.23.1
+go 1.26.0
 nodejs 20.10.0
 
 # IaC

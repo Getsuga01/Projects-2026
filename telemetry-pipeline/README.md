@@ -31,7 +31,7 @@ A high-throughput, real-time telemetry ingestion and anomaly detection pipeline 
 
 ### Prerequisites
 
-- Go 1.23+
+- Go 1.26+
 - Docker & Docker Compose
 - Make (optional)
 

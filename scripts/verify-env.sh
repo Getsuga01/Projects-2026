@@ -85,8 +85,8 @@ main() {
     check_command "pip" "" "--version" "rag-assistant" || ((failed++))
 
     echo
-    echo -e "${BLUE}--- P4: Go 1.23+ ---${NC}"
-    check_command "go" "1.23" "version" "telemetry-pipeline" || ((failed++))
+    echo -e "${BLUE}--- P4: Go 1.26+ ---${NC}"
+    check_command "go" "1.26" "version" "telemetry-pipeline" || ((failed++))
 
     echo
     echo -e "${BLUE}--- P5: IaC (Terraform/Helm/K8s) ---${NC}"

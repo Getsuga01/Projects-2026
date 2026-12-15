@@ -15,7 +15,7 @@
 | [**Order Orchestration**](./order-orchestration) | Java 21, Spring Boot 3, Kafka, PostgreSQL | Distributed saga, outbox pattern, idempotency, circuit breaker, distributed tracing | ✅ Complete | ![Java CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-java.yml/badge.svg) |
 | [**API Gateway Platform**](./api-gateway-platform) | .NET 9, Minimal APIs, MediatR, Polly | JWT/API Key auth, rate limiting, OpenAPI v1/v2, resilience, observability | ✅ Complete | ![.NET CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-dotnet.yml/badge.svg) |
 | [**RAG Document Assistant**](./rag-assistant) | Python 3.11, FastAPI, pgvector, Ollama | RAG with guardrails, golden-set eval, cost tracking, quotas, human-in-the-loop | ✅ Complete | ![Python CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-python.yml/badge.svg) |
-| [**Telemetry Pipeline**](./telemetry-pipeline) | Go 1.23, Redis Streams, Prometheus | High-throughput ingestion, backpressure, tumbling windows, Z-score/EWMA anomaly detection, k6 | ✅ Complete | ![Go CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-go.yml/badge.svg) |
+| [**Telemetry Pipeline**](./telemetry-pipeline) | Go 1.26, Redis Streams, Prometheus | High-throughput ingestion, backpressure, tumbling windows, Z-score/EWMA anomaly detection, k6 | ✅ Complete | ![Go CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-go.yml/badge.svg) |
 | [**Delivery Platform**](./delivery-platform) | OpenTofu, Helm, ArgoCD, OPA | Kind clusters, GitOps, observability stack (OTel/Prom/Grafana/Loki/Tempo), policy-as-code | ✅ Complete | ![IaC CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-iac.yml/badge.svg) |
 
 ---
@@ -55,7 +55,7 @@ git docker docker-compose
 # Java 21 + Maven 3.9+
 # .NET 9 SDK
 # Python 3.11+ + uv/pip
-# Go 1.23+
+# Go 1.26+
 # OpenTofu 1.9+ + Helm 3.13+ + kind 0.23+ + kubectl
 ```
 

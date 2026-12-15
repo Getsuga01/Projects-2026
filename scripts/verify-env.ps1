@@ -113,7 +113,7 @@ Check-Command "python" "" "--version" "rag-assistant"; if (-not $?) { $failed++ 
 Check-Command "pip" "" "--version" "rag-assistant"; if (-not $?) { $failed++ }
 
 Write-Host ""
-Write-Color "--- P4: Go 1.23+ ---" -Color $Blue
+Write-Color "--- P4: Go 1.26+ ---" -Color $Blue
 Check-Command "go" "" "version" "telemetry-pipeline"; if (-not $?) { $failed++ }
 
 Write-Host ""

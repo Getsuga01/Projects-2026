@@ -22,7 +22,7 @@ Thank you for considering contributing to this portfolio! This guide will help y
 | Maven | 3.9+ | order-orchestration |
 | .NET SDK | 9.0 | api-gateway-platform |
 | Python | 3.11+ | rag-assistant |
-| Go | 1.23+ | telemetry-pipeline |
+| Go | 1.26+ | telemetry-pipeline |
 | Terraform/OpenTofu | 1.9+ | delivery-platform |
 | Helm | 3.13+ | delivery-platform |
 | kind | 0.23+ | delivery-platform |

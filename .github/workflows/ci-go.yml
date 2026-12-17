@@ -107,7 +107,7 @@ jobs:
           output: 'trivy-go-results.sarif'
           severity: 'HIGH,CRITICAL'
       - name: Upload Trivy Results
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: trivy-go-results.sarif
@@ -130,7 +130,7 @@ jobs:
           output: 'trivy-image-results.sarif'
           severity: 'HIGH,CRITICAL'
       - name: Upload Trivy Image Results
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: trivy-image-results.sarif

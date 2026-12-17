@@ -99,7 +99,7 @@ jobs:
         working-directory: order-orchestration
         run: mvn -B org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=7
       - name: Upload SARIF
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: order-orchestration/target/dependency-check-report.sarif
@@ -122,7 +122,7 @@ jobs:
           output: 'trivy-results.sarif'
           severity: 'HIGH,CRITICAL'
       - name: Upload Trivy Results
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: trivy-results.sarif

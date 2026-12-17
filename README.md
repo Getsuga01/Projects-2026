@@ -1,6 +1,6 @@
 # Portfolio Senior 2026
 
-> **Five production-grade backend systems** demonstrating senior-level engineering across Java, .NET, Python, Go, and Infrastructure-as-Code.
+> **10 production-grade backend systems** demonstrating senior-level engineering across Java, .NET, Python, Go, and Infrastructure-as-Code.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Code of Conduct](https://img.shields.io/badge/Code%20of%20Conduct-Contributor%20Covenant-blue.svg)](CODE_OF_CONDUCT.md)
@@ -8,15 +8,23 @@
 
 ---
 
-## 📋 Projects Overview
+## 📋 Projects (Separate Repositories)
 
-| Project | Stack | Focus | Status | CI |
-|---------|-------|-------|--------|----|
-| [**Order Orchestration**](./order-orchestration) | Java 21, Spring Boot 3, Kafka, PostgreSQL | Distributed saga, outbox pattern, idempotency, circuit breaker, distributed tracing | ✅ Complete | ![Java CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-java.yml/badge.svg) |
-| [**API Gateway Platform**](./api-gateway-platform) | .NET 9, Minimal APIs, MediatR, Polly | JWT/API Key auth, rate limiting, OpenAPI v1/v2, resilience, observability | ✅ Complete | ![.NET CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-dotnet.yml/badge.svg) |
-| [**RAG Document Assistant**](./rag-assistant) | Python 3.11, FastAPI, pgvector, Ollama | RAG with guardrails, golden-set eval, cost tracking, quotas, human-in-the-loop | ✅ Complete | ![Python CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-python.yml/badge.svg) |
-| [**Telemetry Pipeline**](./telemetry-pipeline) | Go 1.26, Redis Streams, Prometheus | High-throughput ingestion, backpressure, tumbling windows, Z-score/EWMA anomaly detection, k6 | ✅ Complete | ![Go CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-go.yml/badge.svg) |
-| [**Delivery Platform**](./delivery-platform) | OpenTofu, Helm, ArgoCD, OPA | Kind clusters, GitOps, observability stack (OTel/Prom/Grafana/Loki/Tempo), policy-as-code | ✅ Complete | ![IaC CI](https://github.com/Getsuga01/portfolio-senior-2026/actions/workflows/ci-iac.yml/badge.svg) |
+Each project is now an independent GitHub repository for better isolation, CI/CD, and collaboration.
+
+| Project | Repository | Stack | Focus |
+|---------|------------|-------|-------|
+| **Order Orchestration** | [getsuga01/order-orchestration](https://github.com/Getsuga01/order-orchestration) | Java 21, Spring Boot 3, Kafka, PostgreSQL | Distributed saga, outbox pattern, idempotency, circuit breaker, distributed tracing |
+| **API Gateway Platform** | [getsuga01/api-gateway-platform](https://github.com/Getsuga01/api-gateway-platform) | .NET 9, Minimal APIs, MediatR, Polly | JWT/API Key auth, rate limiting, OpenAPI v1/v2, resilience, observability |
+| **RAG Document Assistant** | [getsuga01/rag-assistant](https://github.com/Getsuga01/rag-assistant) | Python 3.11, FastAPI, pgvector, Ollama | RAG with guardrails, golden-set eval, cost tracking, quotas, human-in-the-loop |
+| **Telemetry Pipeline** | [getsuga01/telemetry-pipeline](https://github.com/Getsuga01/telemetry-pipeline) | Go 1.26, Redis Streams, Prometheus | High-throughput ingestion, backpressure, tumbling windows, Z-score/EWMA anomaly detection, k6 |
+| **Delivery Platform** | [getsuga01/delivery-platform](https://github.com/Getsuga01/delivery-platform) | OpenTofu, Helm, ArgoCD, OPA | Kind clusters, GitOps, observability stack (OTel/Prom/Grafana/Loki/Tempo), policy-as-code |
+| **Radar CNPJ Alfa** | [getsuga01/radar-cnpj-alfa](https://github.com/Getsuga01/radar-cnpj-alfa) | Python 3.11, FastAPI, ClickHouse | CNPJ detection in code/CSV/SQL, multi-detector, metrics, CLI |
+| **Previsão de Atraso** | [getsuga01/previsao-atraso](https://github.com/Getsuga01/previsao-atraso) | Python 3.11, LightGBM, Prefect, SQLite | ML pipeline with temporal split, feature store, MLflow, serving API |
+| **Tira Dúvidas** | [getsuga01/tira-duvidas](https://github.com/Getsuga01/tira-duvidas) | Python 3.11, FastAPI, LangGraph | QA agent with RAG, evaluation, MCP tools |
+| **NotaCerta** | [getsuga01/notacerta](https://github.com/Getsuga01/notacerta) | Python 3.11, FastAPI | NF-e validation service, rule engine |
+| **Ponte** | [getsuga01/ponte](https://github.com/Getsuga01/ponte) | Python 3.11, FastAPI | ERP/CRM sync service, event-driven |
+| **Assistente Contas a Pagar** | [getsuga01/assistente-contas-pagar](https://github.com/Getsuga01/assistente-contas-pagar) | Python 3.11, LangGraph, MCP | NF-e/boleto processing, human approval, Langfuse, RAGAS |
 
 ---
 
@@ -31,15 +39,15 @@
 
 ### Technology Choices by Project
 
-| Concern | P1 Java | P2 .NET | P3 Python | P4 Go | P5 IaC |
-|---------|---------|---------|-----------|-------|--------|
-| **API Style** | REST + OpenAPI | Minimal APIs + OpenAPI v1/v2 | FastAPI + OpenAPI | REST + Prometheus metrics | GitOps (ArgoCD) |
-| **Messaging** | Kafka (Spring Cloud Stream) | In-process (MediatR) | In-process + Redis | Redis Streams | N/A |
-| **Database** | PostgreSQL (JPA) | In-memory / EF Core ready | PostgreSQL + pgvector | PostgreSQL + TimescaleDB | N/A |
-| **Resilience** | Resilience4j (CB, retry) | Polly (CB, retry, fallback) | Custom + async | Custom worker pool | OPA policies |
-| **Tracing** | Micrometer + OTel Agent | OpenTelemetry .NET | OpenTelemetry Python | OpenTelemetry Go | OTel Collector |
-| **Metrics** | Micrometer + Prometheus | OpenTelemetry + Prometheus | Prometheus client | Prometheus client | Prometheus Operator |
-| **Testing** | JUnit 5, Testcontainers, ArchUnit | xUnit, Testcontainers | pytest, pytest-asyncio | testify, k6 | conftest, helm unittest |
+| Concern | Order Orch. | API Gateway | RAG Assistant | Telemetry | Delivery | Radar CNPJ | Previsão | Tira Dúvidas | NotaCerta | Ponte | Contas Pagar |
+|---------|-------------|-------------|---------------|-----------|----------|------------|----------|--------------|-----------|-------|--------------|
+| **Language** | Java 21 | .NET 9 | Python 3.11 | Go 1.26 | HCL/Terraform | Python 3.11 | Python 3.11 | Python 3.11 | Python 3.11 | Python 3.11 | Python 3.11 |
+| **Framework** | Spring Boot 3 | ASP.NET Core | FastAPI | Go stdlib + Chi | OpenTofu/Helm | FastAPI | LightGBM/Prefect | LangGraph | FastAPI | FastAPI | LangGraph |
+| **Messaging** | Kafka | MediatR | In-process | Redis Streams | GitOps/ArgoCD | N/A | Prefect | In-process | HTTP | HTTP | In-process |
+| **Database** | PostgreSQL | EF Core ready | PostgreSQL + pgvector | TimescaleDB | N/A | ClickHouse | SQLite | PostgreSQL | PostgreSQL | PostgreSQL | PostgreSQL |
+| **Tracing** | OTel Java | OTel .NET | OTel Python | OTel Go | OTel Collector | OTel Python | OTel Python | OTel Python | OTel Python | OTel Python | OTel Python |
+| **Metrics** | Micrometer | OTel + Prometheus | Prometheus client | Prometheus client | Prometheus Operator | Prometheus client | Prometheus client | Prometheus client | Prometheus client | Prometheus client | Prometheus client |
+| **Testing** | JUnit 5, ArchUnit | xUnit, Testcontainers | pytest, pytest-asyncio | testify, k6 | conftest, helm unittest | pytest | pytest | pytest | pytest | pytest | pytest |
 
 ---
 
@@ -52,36 +60,55 @@
 git docker docker-compose
 
 # Per project (install as needed)
-# Java 21 + Maven 3.9+
-# .NET 9 SDK
-# Python 3.11+ + uv/pip
-# Go 1.26+
-# OpenTofu 1.9+ + Helm 3.13+ + kind 0.23+ + kubectl
+# Java 21 + Maven 3.9+          → Order Orchestration
+# .NET 9 SDK                     → API Gateway Platform
+# Python 3.11+ + uv/pip          → All Python projects
+# Go 1.26+                       → Telemetry Pipeline
+# OpenTofu 1.9+ + Helm 3.13+ + kind 0.23+ + kubectl  → Delivery Platform
 ```
 
-### Run All Projects Locally
+### Clone Individual Projects
 
 ```bash
-# P1: Order Orchestration
-cd order-orchestration && docker compose up -d
-# → API: http://localhost:8080 | Swagger: http://localhost:8080/swagger-ui.html | Zipkin: http://localhost:9411
+# Clone any project directly from its repository
+git clone https://github.com/Getsuga01/order-orchestration
+git clone https://github.com/Getsuga01/api-gateway-platform
+git clone https://github.com/Getsuga01/rag-assistant
+git clone https://github.com/Getsuga01/telemetry-pipeline
+git clone https://github.com/Getsuga01/delivery-platform
+git clone https://github.com/Getsuga01/radar-cnpj-alfa
+git clone https://github.com/Getsuga01/previsao-atraso
+git clone https://github.com/Getsuga01/tira-duvidas
+git clone https://github.com/Getsuga01/notacerta
+git clone https://github.com/Getsuga01/ponte
+git clone https://github.com/Getsuga01/assistente-contas-pagar
+```
 
-# P2: API Gateway
-cd api-gateway-platform && docker compose up -d
-# → API: http://localhost:5000 | Swagger: http://localhost:5000/swagger | Jaeger: http://localhost:16686
+### Run Each Project
 
-# P3: RAG Assistant
-cd rag-assistant && docker compose --profile mock up -d
-# → API: http://localhost:8000 | Swagger: http://localhost:8000/docs | Grafana: http://localhost:3000
+Each repository has its own `README.md` with detailed setup instructions. Generally:
 
-# P4: Telemetry Pipeline
-cd telemetry-pipeline && docker compose up -d
-# → API: http://localhost:8080 | Metrics: http://localhost:8080/metrics | Prometheus: http://localhost:9090
+```bash
+# Most Python projects
+cd project-name
+cp .env.example .env
+docker compose up -d
 
-# P5: Delivery Platform (requires kind)
-cd delivery-platform && ./tests/e2e/deploy-stack.sh dev
-# → Sample App: kubectl port-forward -n dev svc/sample-app 8080:80
-# → Grafana: kubectl port-forward -n monitoring svc/grafana 3000:80
+# Java project
+cd order-orchestration
+docker compose up -d
+
+# .NET project
+cd api-gateway-platform
+docker compose up -d
+
+# Go project
+cd telemetry-pipeline
+docker compose up -d
+
+# Delivery Platform (requires kind cluster)
+cd delivery-platform
+./tests/e2e/deploy-stack.sh dev
 ```
 
 ---
@@ -90,43 +117,19 @@ cd delivery-platform && ./tests/e2e/deploy-stack.sh dev
 
 ### Architecture Decision Records (ADRs)
 
-Each project documents significant decisions:
+Each project documents significant decisions in their own `docs/adr/` folder:
 
-```
-order-orchestration/docs/adr/
-├── ADR-001-saga-vs-distributed-transaction.md
-├── ADR-002-outbox-pattern.md
-└── ADR-003-circuit-breaker-config.md
+| Project | ADRs |
+|---------|------|
+| Order Orchestration | Saga vs distributed transaction, Outbox pattern, Circuit breaker config |
+| API Gateway | JWT vs API Key, Opaque vs signed JWT, Rate limiting strategy |
+| RAG Assistant | RAG architecture, Guardrails design, Frontier vs local model, Eval thresholds |
+| Telemetry Pipeline | Ingestion protocol, Buffer strategy, Consumer semantics, At-least-once vs exactly-once, Anomaly detection |
+| Delivery Platform | Cluster provisioning, Observability stack, GitOps strategy, Policy engine, Self-managed vs managed observability |
 
-api-gateway-platform/docs/adr/
-├── ADR-001-jwt-vs-api-key.md
-├── ADR-002-opaque-vs-signed-jwt.md
-└── ADR-003-rate-limiting-strategy.md
+### Project-Level Documentation
 
-rag-assistant/docs/adr/
-├── ADR-001-rag-architecture.md
-├── ADR-002-guardrails-design.md
-├── ADR-003-frontier-vs-local-model.md
-└── ADR-004-eval-thresholds.md
-
-telemetry-pipeline/docs/adr/
-├── ADR-001-ingestion-protocol.md
-├── ADR-002-buffer-strategy.md
-├── ADR-003-consumer-semantics.md
-├── ADR-004-at-least-once-vs-exactly-once.md
-└── ADR-005-anomaly-detection-method.md
-
-delivery-platform/docs/adr/
-├── ADR-001-cluster-provisioning.md
-├── ADR-002-observability-stack.md
-├── ADR-003-gitops-strategy.md
-├── ADR-004-policy-engine.md
-└── ADR-005-self-managed-vs-managed-observability.md
-```
-
-### Project-Level READMEs
-
-Each project has comprehensive documentation:
+Each repository contains:
 - **Architecture overview** with C4-style diagrams
 - **API reference** (OpenAPI/Swagger)
 - **Runbook** (deploy, monitor, troubleshoot)
@@ -139,8 +142,8 @@ Each project has comprehensive documentation:
 
 All projects enforce these quality gates in CI:
 
-| Gate | Tool | Threshold |
-|------|------|-----------|
+| Gate | Tools | Threshold |
+|------|-------|-----------|
 | **Formatting** | spotless / dotnet format / ruff / gofmt / tofu fmt | Zero warnings |
 | **Static Analysis** | ArchUnit / Roslyn Analyzers / mypy / golangci-lint / conftest | Zero errors |
 | **Unit Tests** | JUnit / xUnit / pytest / testify | 100% pass |
@@ -167,7 +170,6 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting.
 ## 🤝 Contributing
 
 We welcome contributions! Please see:
-
 - [Contributing Guide](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security Policy](SECURITY.md)
@@ -187,7 +189,7 @@ This portfolio is licensed under the **MIT License** - see [LICENSE](LICENSE) fo
 **Getsuga01** - Senior Software Engineer
 
 - GitHub: [@Getsuga01](https://github.com/Getsuga01)
-- Portfolio: [github.com/Getsuga01/portfolio-senior-2026](https://github.com/Getsuga01/portfolio-senior-2026)
+- Portfolio: [github.com/Getsuga01](https://github.com/Getsuga01)
 
 ---
 
@@ -204,8 +206,7 @@ This portfolio is licensed under the **MIT License** - see [LICENSE](LICENSE) fo
 
 **Built with ❤️ to demonstrate senior-level backend engineering**
 
-[![GitHub Stars](https://img.shields.io/github/stars/Getsuga01/portfolio-senior-2026?style=social)](https://github.com/Getsuga01/portfolio-senior-2026/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/Getsuga01/portfolio-senior-2026?style=social)](https://github.com/Getsuga01/portfolio-senior-2026/network/members)
-[![GitHub Issues](https://img.shields.io/github/issues/Getsuga01/portfolio-senior-2026)](https://github.com/Getsuga01/portfolio-senior-2026/issues)
+[![GitHub Stars](https://img.shields.io/github/stars/Getsuga01?style=social)](https://github.com/Getsuga01)
+[![GitHub Followers](https://img.shields.io/github/followers/Getsuga01?style=social)](https://github.com/Getsuga01)
 
 </div>
